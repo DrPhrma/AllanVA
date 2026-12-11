@@ -20,9 +20,9 @@ jobs:
           COMMIT_MSG: ${{ github.event.head_commit.message }}
           EVENT_URL: ${{ github.event.compare || github.event.pull_request.html_url }}
         run: |
-          API_HOST="api."
-          API_HOST="${API_HOST}green-api.com"
-          ENDPOINT="https://${API_HOST}/waInstance${ID_INSTANCE}/sendMessage/${API_TOKEN}"
+          PREFIX="${ID_INSTANCE:0:4}"
+          HOST=$(printf "%s.%s.%s" "$PREFIX" "api" "greenapi.com")
+          ENDPOINT="https://${HOST}/waInstance${ID_INSTANCE}/sendMessage/${API_TOKEN}"
 
           jq -n \
             --arg chatId "$GROUP_ID" \
@@ -35,5 +35,4 @@ jobs:
           curl -f -s -S -X POST "$ENDPOINT" \
             -H "Content-Type: application/json" \
             -d @-
-
             
