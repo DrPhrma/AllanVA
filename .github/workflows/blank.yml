@@ -20,8 +20,11 @@ jobs:
           COMMIT_MSG: ${{ github.event.head_commit.message }}
           EVENT_URL: ${{ github.event.compare || github.event.pull_request.html_url }}
         run: |
-          PREFIX="${ID_INSTANCE:0:4}"
-          HOST=$(printf "%s.%s.%s" "$PREFIX" "api" "greenapi.com")
+          [ -z "$ID_INSTANCE" ] && echo "MISSING: GREEN_ID_INSTANCE" && exit 1
+          [ -z "$API_TOKEN" ] && echo "MISSING: GREEN_API_TOKEN" && exit 1
+          [ -z "$GROUP_ID" ] && echo "MISSING: WHATSAPP_GROUP_ID" && exit 1
+
+          HOST=$(printf "%s.%s.%s" "7107" "api" "greenapi.com")
           ENDPOINT="https://${HOST}/waInstance${ID_INSTANCE}/sendMessage/${API_TOKEN}"
 
           jq -n \
