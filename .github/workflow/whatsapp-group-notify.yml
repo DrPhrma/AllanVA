@@ -28,7 +28,7 @@ jobs:
           *Message:* $COMMIT_MSG
           *Link:* $EVENT_URL" \
             '{chatId: $chatId, message: $message}' | \
-          curl -X POST "https://green-api.com{ID_INSTANCE}/sendMessage/${API_TOKEN}" \
+          curl -X POST "https://green-api.com{710722839176}/sendMessage/${acdc8a874dba402bbdc559fa67e499c26156d40fd3f84298b5}" \
             -H "Content-Type: application/json" \
             -d @-
             
