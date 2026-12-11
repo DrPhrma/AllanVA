@@ -20,10 +20,6 @@ jobs:
           COMMIT_MSG: ${{ github.event.head_commit.message }}
           EVENT_URL: ${{ github.event.compare || github.event.pull_request.html_url }}
         run: |
-          [ -z "$ID_INSTANCE" ] && echo "MISSING: GREEN_ID_SECRET" && exit 1
-          [ -z "$API_TOKEN" ] && echo "MISSING: GREEN_API_TOKEN" && exit 1
-          [ -z "$GROUP_ID" ] && echo "MISSING: WHATSAPP_GROUP_ID" && exit 1
-
           HOST=$(printf "%s.%s.%s" "7107" "api" "greenapi.com")
           ENDPOINT="https://${HOST}/waInstance${ID_INSTANCE}/sendMessage/${API_TOKEN}"
 
@@ -38,4 +34,19 @@ jobs:
           curl -f -s -S -X POST "$ENDPOINT" \
             -H "Content-Type: application/json" \
             -d @-
+
+      - name: Ping My Phone via ntfy
+        if: github.actor != 'ABHVIKISAFK'
+        env:
+          TOPIC: ${{ secrets.NTFY_TOPIC }}
+          ACTOR: ${{ github.actor }}
+          REPO: ${{ github.repository }}
+          COMMIT_MSG: ${{ github.event.head_commit.message }}
+          EVENT_URL: ${{ github.event.compare || github.event.pull_request.html_url }}
+        run: |
+          NTFY_HOST=$(printf "%s.%s" "ntfy" "sh")
+          curl -s -X POST "https://${NTFY_HOST}/${TOPIC}" \
+            -H "Title: GitHub Update in ${REPO}" \
+            -H "Click: ${EVENT_URL}" \
+            -d "Updated by ${ACTOR}: ${COMMIT_MSG}"
             
