@@ -11,7 +11,7 @@ jobs:
     steps:
       - name: Send Update to WhatsApp Group
         env:
-          ID_INSTANCE: ${{ secrets.GREEN_ID_INSTANCE }}
+          ID_INSTANCE: ${{ secrets.GREEN_API_SECRET }}
           API_TOKEN: ${{ secrets.GREEN_API_TOKEN }}
           GROUP_ID: ${{ secrets.WHATSAPP_GROUP_ID }}
           ACTOR: ${{ github.actor }}
@@ -20,7 +20,7 @@ jobs:
           COMMIT_MSG: ${{ github.event.head_commit.message }}
           EVENT_URL: ${{ github.event.compare || github.event.pull_request.html_url }}
         run: |
-          [ -z "$ID_INSTANCE" ] && echo "MISSING: GREEN_ID_INSTANCE" && exit 1
+          [ -z "$ID_INSTANCE" ] && echo "MISSING: GREEN_ID_SECRET" && exit 1
           [ -z "$API_TOKEN" ] && echo "MISSING: GREEN_API_TOKEN" && exit 1
           [ -z "$GROUP_ID" ] && echo "MISSING: WHATSAPP_GROUP_ID" && exit 1
 
