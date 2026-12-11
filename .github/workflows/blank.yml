@@ -11,7 +11,7 @@ jobs:
     steps:
       - name: Send Update to WhatsApp Group
         env:
-          ID_INSTANCE: ${{ secrets.GREEN_API_SECRET }}
+          ID_INSTANCE: ${{ secrets.GREEN_ID_SECRET }}
           API_TOKEN: ${{ secrets.GREEN_API_TOKEN }}
           GROUP_ID: ${{ secrets.WHATSAPP_GROUP_ID }}
           ACTOR: ${{ github.actor }}
