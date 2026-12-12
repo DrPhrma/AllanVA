@@ -1,4 +1,4 @@
-name: WhatsApp Group Repo Update
+name: WhatsApp Group & Private Discord Update
 
 on:
   push:
@@ -6,7 +6,7 @@ on:
     types: [opened, closed]
 
 jobs:
-  notify-group:
+  notify:
     runs-on: ubuntu-latest
     steps:
       - name: Send Update to WhatsApp Group
@@ -35,18 +35,23 @@ jobs:
             -H "Content-Type: application/json" \
             -d @-
 
-      - name: Ping My Phone via ntfy
-        if: github.actor != 'ABHVIKISAFK'
+      - name: Ping My Private Discord Server
         env:
-          TOPIC: ${{ secrets.NTFY_TOPIC }}
+          WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK }}
           ACTOR: ${{ github.actor }}
           REPO: ${{ github.repository }}
+          BRANCH: ${{ github.ref_name }}
           COMMIT_MSG: ${{ github.event.head_commit.message }}
           EVENT_URL: ${{ github.event.compare || github.event.pull_request.html_url }}
         run: |
-          NTFY_HOST=$(printf "%s.%s" "ntfy" "sh")
-          curl -s -X POST "https://${NTFY_HOST}/${TOPIC}" \
-            -H "Title: GitHub Update in ${REPO}" \
-            -H "Click: ${EVENT_URL}" \
-            -d "Updated by ${ACTOR}: ${COMMIT_MSG}"
+          jq -n \
+            --arg content "🔔 **GitHub Update**
+          **Repo:** $REPO ($BRANCH)
+          **Updated by:** $ACTOR
+          **Message:** $COMMIT_MSG
+          **Link:** $EVENT_URL" \
+            '{content: $content}' | \
+          curl -f -s -S -X POST "$WEBHOOK_URL" \
+            -H "Content-Type: application/json" \
+            -d @-
             
