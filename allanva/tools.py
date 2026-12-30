@@ -109,6 +109,12 @@ class ToolRegistry:
             if name in internal_gate:
                 base.append({"name": name, "risk": "user_data_change",
                              "approval": "NEXUS_on_screen_confirmation"})
+            elif name == "manage_diagnostics_schedule":
+                base.append({"name": name, "risk": "background_task_control",
+                             "approval": "required_for_schedule_or_cancel"})
+            elif name == "manage_routine":
+                base.append({"name": name, "risk": "automation_control",
+                             "approval": "required_for_save_run_disable_delete"})
             elif name in {"run_shell", "run_python", "launch_app", "android_action",
                           "install_apk", "download_apk", "download_file", "find_pdfs",
                           "pdf_to_text", "open_file", "open_pdf", "send_notification",

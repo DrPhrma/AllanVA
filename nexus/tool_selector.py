@@ -65,7 +65,26 @@ INTENTS = {
     "planning": (
         ("routine", "schedule", "plan", "task", "briefing"),
         {"manage_plan", "manage_routine", "manage_sessions",
-         "get_briefing"},
+         "get_briefing", "manage_diagnostics_schedule"},
+    ),
+    "time": (
+        ("what time", "current time", "local time", "time now", "timezone"),
+        {"get_local_time"},
+    ),
+    "workspace": (
+        ("workspace", "project folder", "project files"),
+        {"list_workspace", "read_workspace_file", "write_workspace_file",
+         "run_workspace_check"},
+    ),
+    "diagnostics": (
+        ("diagnostics", "health check", "check termux", "system status",
+         "device status", "doctor"),
+        {"run_diagnostics", "get_termux_environment", "device_capabilities"},
+    ),
+    "voice": (
+        ("voice input", "listen to me", "listen speech", "dictate",
+         "speak aloud", "read aloud", "text to speech"),
+        {"listen_speech", "speak_aloud", "speak_text"},
     ),
 }
 
