@@ -110,8 +110,10 @@ class ToolRegistry:
                 base.append({"name": name, "risk": "user_data_change",
                              "approval": "NEXUS_on_screen_confirmation"})
             elif name in {"run_shell", "run_python", "launch_app", "android_action",
-                          "install_apk", "download_apk", "send_notification",
-                          "speak_text", "manage_routine", "clipboard", "manage_git"}:
+                          "install_apk", "download_apk", "download_file", "find_pdfs",
+                          "pdf_to_text", "open_file", "open_pdf", "send_notification",
+                          "speak_text", "speak_aloud", "listen_speech", "manage_routine",
+                          "clipboard", "manage_git"}:
                 base.append({"name": name, "risk": "code_device_or_external_action",
                              "approval": "required_each_time"})
             else:
@@ -133,8 +135,10 @@ class ToolRegistry:
                 raise ToolError("Tool arguments must be a JSON object.")
             approval_tools = {
                 "run_shell", "run_python", "launch_app", "android_action",
-                "install_apk", "download_apk", "send_notification",
-                "speak_text", "manage_routine", "clipboard", "manage_git",
+                "install_apk", "download_apk", "download_file", "find_pdfs",
+                "pdf_to_text", "open_file", "open_pdf", "send_notification",
+                "speak_text", "speak_aloud", "listen_speech", "manage_routine",
+                "clipboard", "manage_git",
             }
             if name in approval_tools:
                 if self.approval_callback is None:

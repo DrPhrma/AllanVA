@@ -48,6 +48,20 @@ class NexusByokTests(unittest.TestCase):
         })
         self.assertEqual(doctor._read_env_keys(), {"ALLANVA_ENCRYPTED_BYOK": True})
 
+    def test_voice_and_download_actions_require_approval(self):
+        seen = []
+        registry = ToolRegistry(approval_callback=lambda action: seen.append(action) or False)
+        for name, args in (
+            ("listen_speech", {}),
+            ("speak_aloud", {"text": "test"}),
+            ("find_pdfs", {}),
+            ("open_file", {"number": 1}),
+        ):
+            result = registry.execute(name, json.dumps(args))
+            self.assertTrue(result["cancelled"], name)
+        self.assertEqual(len(seen), 4)
+        self.assertIn("listen_speech", seen[0])
+
 
 if __name__ == "__main__":
     unittest.main()

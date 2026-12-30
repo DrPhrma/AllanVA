@@ -62,11 +62,27 @@ class Agent:
                 name = function.get("name", "")
                 try:
                     result = self.tools.execute(name, function.get("arguments", "{}"))
-                    audit_details = result
-                    if name == "read_workspace_file":
-                        audit_details = {"path": result.get("path"), "bytes": result.get("bytes")}
-                    self.memory.record_tool_event(name, "success", audit_details)
-                    content = json.dumps({"ok": True, "result": result}, ensure_ascii=False)
+                    failed = isinstance(result, dict) and (
+                        bool(result.get("error")) or result.get("ok") is False
+                        or bool(result.get("cancelled")) or result.get("success") is False
+                    )
+                    cancelled = isinstance(result, dict) and bool(result.get("cancelled"))
+                    status = "cancelled" if cancelled else ("error" if failed else "success")
+                    audit_details = {"result_keys": sorted(result.keys())[:30]} if isinstance(result, dict) else {"result_type": type(result).__name__}
+                    if isinstance(result, dict):
+                        for key in ("path", "bytes", "returncode", "timed_out", "status"):
+                            if key in result:
+                                audit_details[key] = result[key]
+                        if result.get("error"):
+                            audit_details["error"] = str(result["error"])[:300]
+                    self.memory.record_tool_event(name, status, audit_details)
+                    content = json.dumps({"ok": not failed, "result": result}, ensure_ascii=False)
+                    if len(content) > 12000:
+                        content = json.dumps({
+                            "ok": not failed,
+                            "result_truncated": content[:11500],
+                            "note": "Tool output was truncated to protect the conversation context."
+                        }, ensure_ascii=False)
                 except Exception as exc:
                     self.memory.record_tool_event(name or "unknown", "error", {"error": str(exc)})
                     content = json.dumps({"ok": False, "error": str(exc)})
