@@ -13,7 +13,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Send Update to WhatsApp Group and verify delivery
-        id: whatsapp
         env:
           ID_INSTANCE: ${{ secrets.GREEN_ID_SECRET }}
           API_TOKEN: ${{ secrets.GREEN_API_TOKEN }}
@@ -22,7 +21,7 @@ jobs:
           REPO: ${{ github.repository }}
           BRANCH: ${{ github.head_ref || github.ref_name }}
           COMMIT_MSG: ${{ github.event.head_commit.message || github.event.pull_request.title || github.event_name }}
-          EVENT_URL: ${{ github.event.pull_request.html_url || github.event.compare || github.server_url + '/' + github.repository + '/actions/runs/' + github.run_id }}
+          EVENT_URL: ${{ github.event.pull_request.html_url || github.event.compare || github.server_url }}
         shell: bash
         run: |
           set -euo pipefail
@@ -34,8 +33,7 @@ jobs:
             fi
           done
 
-          HOST="7107.api.greenapi.com"
-          BASE="https://${HOST}/waInstance${ID_INSTANCE}"
+          BASE="https://7107.api.greenapi.com/waInstance${ID_INSTANCE}"
           SEND_URL="${BASE}/sendMessage/${API_TOKEN}"
           STATUS_URL="${BASE}/getMessage/${API_TOKEN}"
           MESSAGE="$(printf '🚀 *GitHub Update*\n*Repo:* %s\n*Branch:* %s\n*Updated by:* %s\n*Message:* %s\n*Link:* %s' "$REPO" "$BRANCH" "$ACTOR" "$COMMIT_MSG" "$EVENT_URL")"
@@ -59,14 +57,14 @@ jobs:
 
           message_id="$(jq -r '.idMessage // empty' "$send_body")"
           if [[ -z "$message_id" ]]; then
-            echo "::error::Green-API accepted no usable message ID. Response:"
+            echo "::error::Green-API response did not contain an idMessage:"
             cat "$send_body"
             exit 1
           fi
           echo "Green-API accepted the WhatsApp notification. Message ID captured."
 
           status_payload="$(jq -n --arg chatId "$GROUP_ID" --arg idMessage "$message_id" '{chatId:$chatId,idMessage:$idMessage}')"
-          last_status="unknown"
+          last_status="not-yet-available"
           for attempt in $(seq 1 30); do
             sleep 5
             status_code="$(curl --silent --show-error --connect-timeout 15 --max-time 30 \
@@ -106,7 +104,7 @@ jobs:
           REPO: ${{ github.repository }}
           BRANCH: ${{ github.head_ref || github.ref_name }}
           COMMIT_MSG: ${{ github.event.head_commit.message || github.event.pull_request.title || github.event_name }}
-          EVENT_URL: ${{ github.event.pull_request.html_url || github.event.compare || github.server_url + '/' + github.repository + '/actions/runs/' + github.run_id }}
+          EVENT_URL: ${{ github.event.pull_request.html_url || github.event.compare || github.server_url }}
         shell: bash
         run: |
           set -euo pipefail
