@@ -4,16 +4,16 @@ AllanVA is a BYOK-first, local-first AI assistant being developed for Termux.
 
 ## Current focus
 
-The first milestone is a working Python assistant in Termux. Android UI and Google Assistant-style integration are deliberately deferred until the Termux runtime is reliable.
+The first milestone is a reliable Python assistant in Termux. Android UI and Google Assistant-style integration are deliberately deferred until the Termux runtime is reliable.
 
 ## Principles
 
 - Bring your own AI provider key and Tavily key. No developer-owned fallback credentials.
-- Credentials are encrypted locally with a passphrase-derived key. The passphrase is not saved.
+- Credentials are encrypted locally with a passphrase-derived key.
 - Conversation history and tool audit events are stored locally in SQLite.
 - No cloud account or AllanVA backend is required.
-- Network requests occur only to the provider and Tavily endpoints configured/used by the user.
-- Tools are allow-listed, permission-labelled and auditable. New device-changing tools require an explicit approval design before they are added.
+- Tools are allow-listed. Workspace reads are read-only; every workspace write requires an interactive terminal approval.
+- AllanVA has no shell-execution tool in this release.
 
 ## Termux installation
 
@@ -30,25 +30,31 @@ pip install -e .
 allanva
 ```
 
-On first run, create a vault passphrase, then configure an OpenAI-compatible provider. Enter your own API key when prompted. API keys are hidden while typing. You can configure Tavily or skip it and add it later with `/setup`.
+Configure your own OpenAI-compatible provider when prompted. API keys are hidden while typing. Tavily search is optional.
 
 ## Commands
 
 - `/help` show commands
 - `/setup` configure provider and keys
 - `/search QUERY` search via Tavily
-- `/plan TASK` ask the configured model to produce a plan
-- `/tools` list registered tools and their permission labels
-- `/audit` show recent tool execution events
+- `/plan TASK` generate a task plan
+- `/tools` list registered tools and permission levels
+- `/audit` show recent tool activity
 - `/clear` clear local conversation history after confirmation
 - `/exit` quit
 
-## Current capabilities
+## Workspace tools
 
-AllanVA supports provider-backed chat, encrypted BYOK setup, local conversation history, task planning, Tavily search and model-directed function calling through a strict allow-list. The first registered tools are read-only local time and non-sensitive Termux environment diagnostics. Tool calls are recorded in a local audit table.
+AllanVA creates a dedicated workspace at `~/allanva-workspace` by default. You can change it with the `ALLANVA_WORKSPACE` environment variable before starting AllanVA.
 
-It does not yet provide autonomous shell execution, arbitrary file access, voice, Android system control or scheduled automation. These will be implemented as separate permission-controlled modules and tested before being marked complete.
+The AI can list folders and read UTF-8 text files only inside this workspace. Reads are limited to 64 KiB per file. It can propose creating or replacing a text file, but the terminal asks for approval for every write. Type `YES` to approve or anything else to decline. Declined writes do not create directories or change files. Paths outside the workspace, parent traversal and symbolic links are blocked.
 
-## Security notes
+## Current capability status
 
-Keep the vault passphrase safe. Losing it means the encrypted keys cannot be recovered. The encrypted vault lives under `~/.allanva` (or `ALLANVA_HOME` if set). Do not commit that directory, paste keys into issues, or share terminal logs containing secrets.
+Implemented: BYOK chat, encrypted local credentials, SQLite conversation history, task planning, Tavily search, allow-listed function calling, local time and Termux diagnostics, workspace listing/reading, approval-gated workspace writing and tool audit log.
+
+Not implemented yet: shell command execution, arbitrary device file access, voice, Android system control, scheduled automation and default-assistant integration. These remain planned and must have separate permission controls and tests.
+
+## Security
+
+Keep the vault passphrase safe. Losing it means encrypted keys cannot be recovered. Do not commit `~/.allanva`, paste keys into issues or share terminal logs containing secrets.
