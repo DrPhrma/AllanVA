@@ -65,9 +65,9 @@ jobs:
 
           status_payload="$(jq -n --arg chatId "$GROUP_ID" --arg idMessage "$message_id" '{chatId:$chatId,idMessage:$idMessage}')"
           last_status="not-yet-available"
-          for attempt in $(seq 1 30); do
+          for attempt in $(seq 1 24); do
             sleep 5
-            status_code="$(curl --silent --show-error --connect-timeout 15 --max-time 30 \
+            status_code="$(curl --silent --show-error --connect-timeout 4 --max-time 5 \
               --output "$status_body" --write-out '%{http_code}' \
               --request POST "$STATUS_URL" \
               --header 'Content-Type: application/json' \
@@ -94,7 +94,7 @@ jobs:
             fi
           done
 
-          echo "::warning::WhatsApp accepted message $message_id but delivery was not confirmed within 150 seconds. Last status: $last_status. Check the Green-API instance, group ID and message status journal."
+          echo "::warning::WhatsApp accepted message $message_id but delivery was not confirmed within approximately 120 seconds. Last status: $last_status. Check the Green-API instance, group ID and message status journal."
 
       - name: Ping My Private Discord Server
         if: ${{ always() }}
