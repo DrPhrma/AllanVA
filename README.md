@@ -10,10 +10,10 @@ The first milestone is a working Python assistant in Termux. Android UI and Goog
 
 - Bring your own AI provider key and Tavily key. No developer-owned fallback credentials.
 - Credentials are encrypted locally with a passphrase-derived key. The passphrase is not saved.
-- Conversation history is stored locally in SQLite.
+- Conversation history and tool audit events are stored locally in SQLite.
 - No cloud account or AllanVA backend is required.
 - Network requests occur only to the provider and Tavily endpoints configured/used by the user.
-- Tools must be permission-gated, auditable and honest about what they did.
+- Tools are allow-listed, permission-labelled and auditable. New device-changing tools require an explicit approval design before they are added.
 
 ## Termux installation
 
@@ -38,12 +38,16 @@ On first run, create a vault passphrase, then configure an OpenAI-compatible pro
 - `/setup` configure provider and keys
 - `/search QUERY` search via Tavily
 - `/plan TASK` ask the configured model to produce a plan
+- `/tools` list registered tools and their permission labels
+- `/audit` show recent tool execution events
 - `/clear` clear local conversation history after confirmation
 - `/exit` quit
 
-## Status
+## Current capabilities
 
-The current Termux milestone provides provider-backed chat, encrypted BYOK setup, local conversation history, task planning and Tavily search. It does not yet provide autonomous tool execution, voice, Android system control, scheduled automation or unrestricted terminal execution. Those will be implemented as separate permission-controlled modules and tested before being marked complete.
+AllanVA supports provider-backed chat, encrypted BYOK setup, local conversation history, task planning, Tavily search and model-directed function calling through a strict allow-list. The first registered tools are read-only local time and non-sensitive Termux environment diagnostics. Tool calls are recorded in a local audit table.
+
+It does not yet provide autonomous shell execution, arbitrary file access, voice, Android system control or scheduled automation. These will be implemented as separate permission-controlled modules and tested before being marked complete.
 
 ## Security notes
 
