@@ -26,6 +26,7 @@ This is the full capability baseline adapted from the earlier NEXUS specificatio
 - Phase 1: BYOK, chat, encrypted local vault, SQLite history, planning, Tavily search. Implemented.
 - Phase 2: model function calling, allow-listed tool registry, read-only tools and tool audit log. Implemented.
 - Phase 3 foundation: dedicated workspace, scoped listing/reading, approval-gated text writes and path/symlink boundary checks. Implemented.
+- User-controlled memory notes with list/add/delete commands and reference-only prompt injection. Implemented.
 - Phase 3 remaining: controlled terminal runner, coding workflow tools, Git integration and richer file metadata.
 - Phase 4: voice in Termux, optional Android bridge, consented app/device actions.
 - Phase 5: automation, background worker, security watcher, reliability and expanded tests.
