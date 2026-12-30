@@ -19,18 +19,18 @@ The first milestone is a reliable Python assistant in Termux. Android UI and Goo
 
 ```sh
 pkg update && pkg upgrade
-pkg install python git
+pkg install python git python-cryptography
 git clone https://github.com/DrPhrma/AllanVA.git
 cd AllanVA
 git checkout development/termux-agent-core
 python -m venv .venv
 . .venv/bin/activate
-pip install -r requirements.txt
-pip install -e .
+pip install httpx
+pip install -e . --no-deps
 allanva
 ```
 
-Configure your own OpenAI-compatible provider when prompted. API keys are hidden while typing. Tavily search is optional.
+On Termux, use the packaged `python-cryptography` rather than compiling cryptography from source. The `--no-deps` install avoids pip attempting an unsupported Rust build on Android. Configure your own OpenAI-compatible provider when prompted. API keys are hidden while typing. Tavily search is optional.
 
 ## Commands
 
