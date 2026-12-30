@@ -41,83 +41,49 @@ def _load_env() -> dict[str, str]:
 
 
 def provider_configs() -> dict[str, dict]:
-    # AllanVA injects its decrypted, user-owned BYOK credentials in memory.
-    # Never read or write the legacy ~/.nexus/.env credential file.
-    byok = config.get_byok_config()
-    if byok:
-        return {"byok": {
+    # All credentials come from AllanVA's decrypted encrypted-vault profiles.
+    # No legacy plaintext environment or .env provider keys are read.
+    profiles = config.get_byok_profiles()
+    return {
+        name: {
             "kind": "openai_compat",
-            "base_url": byok["base_url"],
+            "base_url": profile["base_url"],
             "env_key": "ALLANVA_ENCRYPTED_VAULT",
-            "model": byok["model"],
+            "model": profile["model"],
             "requires_key": True,
-            "has_key": bool(byok["api_key"]),
-            "api_key": byok["api_key"],
-            "configured": bool(byok["api_key"]),
-        }}
-    return {}
+            "has_key": bool(profile["api_key"]),
+            "api_key": profile["api_key"],
+            "configured": bool(profile["api_key"]),
+        }
+        for name, profile in profiles.items()
+    }
 
 
 def get_active_provider() -> tuple[str, list[str]]:
     cfgs = provider_configs()
-    if "byok" in cfgs:
+    if not cfgs:
         return "byok", []
-    order = ["groq", "gemini", "openai", "claude", "local"]
-    active = None
-    if os.path.isfile(ACTIVE_FILE):
-        try:
-            data = json.load(open(ACTIVE_FILE, encoding="utf-8"))
-            p = (data.get("active") or "").strip().lower()
-            if p in cfgs:
-                active = p
-            custom = [x.strip().lower() for x in (data.get("fallback_order") or []) if x.strip().lower() in cfgs]
-            if custom:
-                order = custom + [x for x in order if x not in custom]
-        except Exception:
-            pass
-    if not active:
-        active = next((n for n in order if cfgs[n]["configured"]), "groq")
-    return active, [active] + [n for n in order if n != active and cfgs[n]["configured"]]
+    active = config.get_active_byok_name()
+    if active in cfgs:
+        # Never silently send prompts to another provider.
+        return active, []
+    return next(iter(cfgs)), []
 
 
-def set_active_provider(provider_name: str, model: str | None = None, fallback_order: list[str] | None = None) -> dict:
-    p = (provider_name or "").strip().lower()
+def set_active_provider(provider_name: str, model: str | None = None,
+                        fallback_order: list[str] | None = None) -> dict:
+    name = (provider_name or "").strip().lower()
     cfgs = provider_configs()
-    if "byok" in cfgs:
-        if p != "byok":
-            raise RouterError("Provider credentials are managed by AllanVA. Use /setup to change them.")
-        if model and model.strip() != cfgs["byok"]["model"]:
-            raise RouterError("Model changes are managed by AllanVA. Use /setup.")
-        return {"active_provider": "byok", "model": cfgs["byok"]["model"], "fallback_chain": []}
-    if p not in cfgs:
-        raise RouterError(f"Unknown provider '{p}'. Choose from: {', '.join(cfgs)}")
-    data = {}
-    if os.path.isfile(ACTIVE_FILE):
-        try:
-            data = json.load(open(ACTIVE_FILE, encoding="utf-8"))
-        except Exception:
-            data = {}
-    data["active"] = p
-    if fallback_order:
-        data["fallback_order"] = [x.strip().lower() for x in fallback_order if x.strip().lower() in cfgs]
-    os.makedirs(os.path.dirname(ACTIVE_FILE), exist_ok=True)
-    json.dump(data, open(ACTIVE_FILE, "w", encoding="utf-8"), indent=2)
-    if model and model.strip():
-        key_name = "LOCAL_AI_MODEL" if p == "local" else f"{p.upper()}_MODEL"
-        lines = open(ENV_FILE, encoding="utf-8", errors="replace").read().splitlines() if os.path.isfile(ENV_FILE) else []
-        out, found = [], False
-        for line in lines:
-            if line.startswith(key_name + "="):
-                out.append(f"{key_name}={model.strip()}")
-                found = True
-            else:
-                out.append(line)
-        if not found:
-            out.append(f"{key_name}={model.strip()}")
-        open(ENV_FILE, "w", encoding="utf-8").write("\n".join(out).strip() + "\n")
-        os.chmod(ENV_FILE, 0o600)
-    return {"active_provider": p, "model": provider_configs()[p]["model"], "fallback_chain": get_active_provider()[1]}
-
+    if name not in cfgs:
+        raise RouterError(
+            f"Provider '{name}' is not configured in AllanVA's encrypted BYOK vault. "
+            "Add it with /setup."
+        )
+    if model and model.strip() != cfgs[name]["model"]:
+        raise RouterError("Model changes are managed by AllanVA. Use /setup.")
+    config.set_active_byok(name)
+    return {"active_provider": name, "model": cfgs[name]["model"],
+            "fallback_chain": []}
 
 def _ensure_usage(conn) -> None:
     conn.execute("CREATE TABLE IF NOT EXISTS api_usage (id INTEGER PRIMARY KEY AUTOINCREMENT, provider TEXT NOT NULL, model TEXT NOT NULL, prompt_tokens INTEGER NOT NULL DEFAULT 0, completion_tokens INTEGER NOT NULL DEFAULT 0, total_tokens INTEGER NOT NULL DEFAULT 0, latency_ms INTEGER NOT NULL DEFAULT 0, success INTEGER NOT NULL DEFAULT 1, error TEXT NOT NULL DEFAULT '', created_at REAL NOT NULL);")
@@ -595,7 +561,7 @@ def _schema(name: str, desc: str, props: dict, req: tuple = ()) -> dict:
 
 
 SCHEMAS = [
-    _schema("switch_provider", "Switch active AI provider (groq, gemini, openai, claude, local) and optional model.", {"provider": {"type": "string", "enum": ["byok"]}, "model": {"type": "string"}, "fallback_order": {"type": "array", "items": {"type": "string"}}}, ("provider",)),
+    _schema("switch_provider", "Switch active AI provider (groq, gemini, openai, claude, local) and optional model.", {"provider": {"type": "string", "type": "string"}, "model": {"type": "string"}, "fallback_order": {"type": "array", "items": {"type": "string"}}}, ("provider",)),
     _schema("provider_status", "Show configured AI providers (no API keys), fallback chain, and SQLite usage stats.", {"limit_recent": {"type": "integer"}}),
 ]
 TOOLS = {
