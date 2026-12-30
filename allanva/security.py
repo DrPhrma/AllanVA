@@ -1,0 +1,56 @@
+"""Encrypted local credential vault. The vault passphrase is never persisted."""
+from __future__ import annotations
+import base64, json, os
+from pathlib import Path
+from getpass import getpass
+from cryptography.fernet import Fernet, InvalidToken
+from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
+
+APP_DIR = Path(os.environ.get("ALLANVA_HOME", Path.home() / ".allanva"))
+VAULT = APP_DIR / "vault.bin"
+SALT_FILE = APP_DIR / "vault.salt"
+
+def _derive(passphrase: str, salt: bytes) -> bytes:
+    kdf = Scrypt(salt=salt, length=32, n=2**15, r=8, p=1)
+    return base64.urlsafe_b64encode(kdf.derive(passphrase.encode("utf-8")))
+
+def load_vault() -> dict:
+    APP_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+    os.chmod(APP_DIR, 0o700)
+    if not VAULT.exists():
+        print("AllanVA needs a local vault passphrase. It encrypts your API keys on this device.")
+        while True:
+            p1 = getpass("Create vault passphrase (not your AI API key): ")
+            p2 = getpass("Repeat passphrase: ")
+            if len(p1) < 12:
+                print("Use at least 12 characters.")
+            elif p1 != p2:
+                print("Passphrases did not match.")
+            else:
+                break
+        salt = os.urandom(16)
+        SALT_FILE.write_bytes(salt)
+        os.chmod(SALT_FILE, 0o600)
+        VAULT.write_bytes(Fernet(_derive(p1, salt)).encrypt(b"{}"))
+        os.chmod(VAULT, 0o600)
+        return {}
+    if not SALT_FILE.exists():
+        raise RuntimeError("Vault salt is missing. Refusing to overwrite or reset encrypted credentials.")
+    password = getpass("Vault passphrase: ")
+    try:
+        data = Fernet(_derive(password, SALT_FILE.read_bytes())).decrypt(VAULT.read_bytes())
+        return json.loads(data.decode("utf-8"))
+    except (InvalidToken, ValueError, json.JSONDecodeError):
+        raise RuntimeError("Could not unlock vault. Check the passphrase. No files were changed.")
+
+def save_vault(data: dict, passphrase: str | None = None) -> None:
+    # The active session passphrase is intentionally not cached globally.
+    if passphrase is None:
+        passphrase = getpass("Vault passphrase to save changes: ")
+    salt = SALT_FILE.read_bytes()
+    encrypted = Fernet(_derive(passphrase, salt)).encrypt(json.dumps(data).encode("utf-8"))
+    tmp = VAULT.with_suffix(".tmp")
+    tmp.write_bytes(encrypted)
+    os.chmod(tmp, 0o600)
+    tmp.replace(VAULT)
+    os.chmod(VAULT, 0o600)
