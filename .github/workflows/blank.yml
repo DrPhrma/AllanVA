@@ -36,6 +36,22 @@ jobs:
           BASE="https://7107.api.greenapi.com/waInstance${ID_INSTANCE}"
           SEND_URL="${BASE}/sendMessage/${API_TOKEN}"
           STATUS_URL="${BASE}/getMessage/${API_TOKEN}"
+          STATE_URL="${BASE}/getStateInstance/${API_TOKEN}"
+          state_body="$(mktemp)"
+          trap 'rm -f "$state_body"' EXIT
+          state_code="$(curl --silent --show-error --connect-timeout 8 --max-time 15 \
+            --output "$state_body" --write-out '%{http_code}' "$STATE_URL")"
+          if [[ ! "$state_code" =~ ^2 ]]; then
+            echo "::error::Green-API getStateInstance returned HTTP $state_code. WhatsApp message was not sent."
+            exit 1
+          fi
+          instance_state="$(jq -r '.stateInstance // empty' "$state_body")"
+          if [[ "$instance_state" != "authorized" ]]; then
+            echo "::error::Green-API WhatsApp instance is $instance_state, not authorized. Reconnect the linked WhatsApp account. Message was not queued."
+            exit 1
+          fi
+          echo "Green-API instance is authorized."
+
           MESSAGE="$(printf '🚀 *GitHub Update*\n*Repo:* %s\n*Branch:* %s\n*Updated by:* %s\n*Message:* %s\n*Link:* %s' "$REPO" "$BRANCH" "$ACTOR" "$COMMIT_MSG" "$EVENT_URL")"
 
           payload="$(jq -n --arg chatId "$GROUP_ID" --arg message "$MESSAGE" '{chatId:$chatId,message:$message}')"
