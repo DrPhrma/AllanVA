@@ -1,7 +1,7 @@
 import json
 import unittest
 
-from nexus import config, router
+from nexus import config, router, doctor
 from allanva.tools import ToolRegistry
 
 
@@ -39,6 +39,14 @@ class NexusByokTests(unittest.TestCase):
         result = registry.execute("run_shell", json.dumps({"command": "echo not-run"}))
         self.assertTrue(result["cancelled"])
         self.assertEqual(len(seen), 1)
+
+    def test_diagnostics_uses_allanva_encrypted_byok_state(self):
+        config.configure_byok({
+            "base_url": "https://api.groq.com/openai/v1",
+            "model": "example-model",
+            "api_key": "test-key-not-real",
+        })
+        self.assertEqual(doctor._read_env_keys(), {"ALLANVA_ENCRYPTED_BYOK": True})
 
 
 if __name__ == "__main__":

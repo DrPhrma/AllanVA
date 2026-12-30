@@ -7,6 +7,7 @@ import shutil
 import sqlite3
 import urllib.error
 import urllib.request
+from nexus import config
 
 HOME = os.path.expanduser("~")
 NEXUS_DIR = os.path.join(HOME, ".nexus")
@@ -15,24 +16,9 @@ MEMORY_DB = os.path.join(NEXUS_DIR, "memory.db")
 
 
 def _read_env_keys() -> dict[str, bool]:
-    keys = {"GROQ_API_KEY": False, "GEMINI_API_KEY": False, "OPENAI_API_KEY": False, "ANTHROPIC_API_KEY": False}
-    for path in (ENV_FILE, os.path.join(HOME, ".nexus_tavily_key")):
-        if os.path.isfile(path):
-            try:
-                with open(path, encoding="utf-8", errors="replace") as f:
-                    for line in f:
-                        s = line.strip()
-                        for k in list(keys.keys()):
-                            if s.startswith(k + "="):
-                                val = s.split("=", 1)[1].strip().strip('"').strip("'")
-                                if val:
-                                    keys[k] = True
-            except OSError:
-                pass
-    for k in list(keys.keys()):
-        if os.environ.get(k, "").strip():
-            keys[k] = True
-    return keys
+    # AllanVA is the sole credential owner. Never inspect the legacy
+    # plaintext NEXUS .env file for provider credentials.
+    return {"ALLANVA_ENCRYPTED_BYOK": bool(config.get_key())}
 
 
 def _check_binaries() -> dict[str, dict]:
@@ -143,7 +129,7 @@ def run_diagnostics(check_network: bool = False) -> dict:
     if not storage["shared_storage_linked"]:
         suggestions.append("Run termux-setup-storage and grant storage permission.")
     if not configured_keys:
-        suggestions.append("Set at least one provider API key (e.g., GROQ_API_KEY) in ~/.nexus/.env.")
+        suggestions.append("Configure your own provider key with AllanVA /setup. The key is stored in the encrypted AllanVA vault.")
     if missing_mods:
         suggestions.append("Check import errors on missing modules: " + ", ".join(missing_mods))
     if not bins["tesseract"]["installed"] or not bins["pdftoppm"]["installed"]:

@@ -58,7 +58,7 @@ def main():
         return 1
     memory = Memory()
     agent = Agent(vault["provider"], memory, approval_callback=approve_action)
-    print("\nAllanVA 0.5.0 | NEXUS capability port | Termux runtime | BYOK")
+    print("\nAllanVA 0.6.0 | NEXUS capability port | Termux runtime | BYOK")
     print("Commands: /help /setup /search QUERY /plan TASK /tools /audit /workspace /check OPERATION /memory /remember TEXT /forget ID /clear /exit")
     try:
         while True:

@@ -1,6 +1,6 @@
 # AllanVA
 
-AllanVA is a BYOK-first, local-first personal AI assistant for Termux on Android. The NEXUS capability set has been ported into the AllanVA repository and is exposed through AllanVA's encrypted credential vault and permission-aware tool registry.
+AllanVA is a BYOK-first, local-first personal AI assistant for Termux on Android. It is the single runtime and credential owner for the NEXUS capability set.
 
 ## Core principles
 
@@ -14,19 +14,15 @@ AllanVA is a BYOK-first, local-first personal AI assistant for Termux on Android
 ## Termux installation
 
 ```sh
-pkg update && pkg upgrade
-pkg install python git python-cryptography
-git clone https://github.com/DrPhrma/AllanVA.git
+git clone -b development/termux-agent-core https://github.com/DrPhrma/AllanVA.git
 cd AllanVA
-git checkout development/nexus-capability-port
-python -m venv .venv
-. .venv/bin/activate
-pip install httpx requests beautifulsoup4
-pip install -e . --no-deps
+bash scripts/setup_termux.sh
 python -m allanva
 ```
 
-On Termux, use the packaged `python-cryptography` package rather than compiling cryptography from source. The `--no-deps` install avoids pip attempting an unsupported Rust build on Android. Install the listed Python dependencies first. Configure your own HTTPS OpenAI-compatible provider when prompted. API keys are hidden while typing.
+The setup script uses Termux's packaged `python-cryptography` instead of compiling cryptography from source. It installs core Python dependencies plus optional local tools for OCR, PDF processing, file opening, media handling and Termux:API command-line access. It does not install the Termux:API Android companion app or grant Android permissions.
+
+If you already have the repository installed, update it with `git pull origin development/termux-agent-core`, then run `pip install -e . --no-deps`.
 
 ## Ported NEXUS capabilities
 
@@ -35,29 +31,40 @@ The original NEXUS modules are preserved under `nexus/` and registered with Alla
 - Multi-step tool calling, intent-based tool selection and provider routing.
 - File indexing, search, metadata, text extraction, PDF reading and optional OCR.
 - File and folder management, archives, batch rename, trash and undo.
-- Web search, URL reading, crawling, PDF discovery and download workflows.
+- Web research, URL reading, crawling, PDF discovery and download workflows.
 - Photo indexing and optional image/vision analysis.
-- Termux and Android diagnostics, device capability checks, app discovery and app actions.
+- Termux and Android diagnostics, device capability checks, app discovery and consented app actions.
 - Shell and Python execution, Git operations, coding checks and JSON/text utilities.
-- Persistent NEXUS memory, notes, sessions, task plans, routines and briefings.
+- Persistent memory, notes, sessions, task plans, routines and briefings.
 - Optional voice input/output and Termux:API integrations.
 - Security checks and diagnostic helpers.
 
-Optional features can be unavailable until their Termux packages or companion apps are installed. A registered tool is not proof that the underlying Android capability is available.
+A registered tool does not prove that the underlying package, companion app, Android permission or device capability is available. AllanVA should report missing prerequisites rather than pretending a feature ran.
 
-## Commands
+## Main commands
 
 - `/help` show commands
-- `/setup` configure the BYOK provider and Tavily key
+- `/setup` configure the BYOK provider and optional Tavily key
+- `/provider` show provider label, endpoint and model without exposing the key
+- `/status` show runtime and capability registration status
+- `/doctor` run local diagnostics
+- `/brief` show a device and project briefing
 - `/search QUERY` search the web with Tavily
 - `/plan TASK` generate a task plan
-- `/tools` list all registered tools and permission levels
+- `/tools` list registered tools and permission levels
 - `/check OPERATION` run a fixed workspace diagnostic or code check
+- `/rescan` refresh the phone file index
+- `/voice` listen, transcribe and send the transcript to AllanVA
+- `/say TEXT` speak text using Termux:API
+- `/routines` list saved automation routines
+- `/sessions` list saved NEXUS sessions
 - `/audit` show recent AllanVA tool activity
 - `/workspace` show the dedicated AllanVA workspace
 - `/memory`, `/remember TEXT`, `/forget ID` manage AllanVA notes
 - `/clear` clear AllanVA conversation history after confirmation
 - `/exit` quit
+
+The AI can also use the wider NEXUS tool collection directly in conversation, including memory, file operations, web research, Git, diagnostics, voice, routines and device integrations.
 
 ## Permission model
 
@@ -65,23 +72,28 @@ Optional features can be unavailable until their Termux packages or companion ap
 - AllanVA workspace writes require typing `YES`.
 - NEXUS file operations are restricted by their own allowed-root and path checks. Moves, deletes, overwrites and other file changes ask for on-screen confirmation.
 - Every NEXUS shell or Python execution requires an additional AllanVA approval. Declining prevents execution.
-- Android actions, app launches, downloads, notifications, speech and Git operations are approval-gated by AllanVA.
+- Android actions, app launches, downloads, notifications, speech, clipboard writes and Git actions require interactive approval when invoked by the AI.
+- Direct CLI commands are user-initiated. For example, typing `/say` explicitly requests speech output.
 - Tool output is treated as data, not instructions. AllanVA must report errors and cancellations honestly.
 
-Review a command and its working directory before approving it. Do not approve code or shell operations you do not understand.
+Review the exact operation and working directory before approving it. Do not approve code or shell operations you do not understand.
 
 ## BYOK and credential handling
 
-The NEXUS provider adapter reads the decrypted provider configuration passed by AllanVA at runtime. It does not read or write the legacy `~/.nexus/.env` key file. No provider key is copied into source files, logs, Git history or memory. Use `/setup` to change the provider configuration.
+The NEXUS provider adapter reads the decrypted provider configuration passed by AllanVA at runtime. It does not read or write the legacy `~/.nexus/.env` provider-key file. The diagnostic command also checks AllanVA's in-memory encrypted-vault configuration rather than scanning legacy plaintext key files.
 
-The current AllanVA setup accepts one OpenAI-compatible HTTPS endpoint and one user-owned key. The original NEXUS router code is preserved, but multi-provider credential storage and switching are not enabled until AllanVA has encrypted multi-provider vault support.
+The current AllanVA vault supports one OpenAI-compatible HTTPS provider. The original NEXUS multi-provider adapter code is preserved, but multi-provider credential storage and switching are not enabled until encrypted multi-provider vault support exists.
 
-## Data and optional integrations
+No provider key is copied into source files, tool audit events, Git history or memory. Use `/setup` to change provider configuration. Never paste your API key into chat or terminal commands.
 
-NEXUS's existing local indexes, logs and session data retain their compatibility paths under `~/.nexus`. AllanVA's encrypted vault and conversation history remain under `~/.allanva`. No old NEXUS plaintext API key is imported.
+## Optional Termux and Android prerequisites
 
-For optional Android features, install Termux:API from the same trusted source as Termux, install the Termux `termux-api` package, and grant Android permissions only when needed. Use `termux-setup-storage` only if you want to enable shared-storage features.
+For OCR and scanned PDFs, install the Tesseract and Poppler packages. For voice, battery, clipboard, notifications and text-to-speech, install the Termux:API Android companion app from the same trusted source as Termux, install the `termux-api` package, and grant Android permissions only when needed. For shared-storage features, run `termux-setup-storage` and grant the permission. Git and media helpers use the packages installed by the setup script.
+
+## Local data
+
+AllanVA's encrypted vault and conversation history remain under `~/.allanva`. NEXUS compatibility indexes, logs, memory and session data remain under `~/.nexus`. No old NEXUS plaintext API key is imported. These local data directories are ignored by Git.
 
 ## Development status
 
-The NEXUS source modules have been copied into this branch and wired into AllanVA's tool registry. CI and local device testing are still required before calling every optional feature verified. Android Assistant/default-assistant integration and an APK remain separate future work.
+The Termux branch is the active development target. NEXUS source modules are integrated into AllanVA's runtime and BYOK flow. CI checks syntax and unit tests as code changes land. Full end-to-end testing across the user's Android device and optional integrations is intentionally reserved for the final Termux acceptance pass. Android companion/default-assistant integration and an APK are out of scope until the Termux runtime is complete.

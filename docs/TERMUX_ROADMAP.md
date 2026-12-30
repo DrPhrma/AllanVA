@@ -1,46 +1,67 @@
-# AllanVA Termux-first build plan
+# AllanVA Termux-first completion plan
 
-This is the full capability baseline adapted from the earlier NEXUS specification. AllanVA is a separate implementation, not a code copy.
+The current priority is to complete the Termux runtime before beginning Android companion or default-assistant work. Full end-to-end phone testing is reserved for the final acceptance pass. CI syntax and unit checks still run as a development quality gate.
 
-## Capability specification
+## Capability baseline
 
 1. Core reasoning and conversational orchestration
-2. Provider adapters and BYOK configuration
-3. Local, user-controlled memory
-4. Task decomposition, plans and checkpoints
+2. BYOK provider configuration and encrypted local credential storage
+3. Local, user-controlled memory, notes and sessions
+4. Task decomposition, plans, routines and briefings
 5. Tool registry with schemas, permissions and audit events
-6. Termux environment detection and safe terminal integration
-7. Workspace-scoped file and folder operations
-8. Web search and source-grounded research through Tavily
-9. Coding workspace support, tests and Git workflows
-10. Android app discovery and control through consented bridges
-11. Voice input/output
-12. Automation and scheduled tasks
+6. Termux environment detection, terminal and coding tools
+7. File indexing, scoped file operations, PDF reading and OCR
+8. Web search, crawling, URL reading and source-grounded research
+9. Git workflows, code checks and developer utilities
+10. Android app discovery and consented actions through Termux bridges
+11. Voice input and output
+12. Automation routines and scheduling
 13. Diagnostics, health checks and recovery
 14. Security monitoring, secret scanning and suspicious-file alerts
-15. Modular provider/tool/plugin architecture
+15. Modular tool/provider architecture
 16. Cancellation, timeouts, retries and graceful error handling
 
-## Delivery order and status
+## Current implementation status
 
-- Phase 1: BYOK, chat, encrypted local vault, SQLite history, planning, Tavily search. Implemented.
-- Phase 2: model function calling, allow-listed tool registry, read-only tools and tool audit log. Implemented.
-- Phase 3 foundation: dedicated workspace, scoped listing/reading, approval-gated text writes and path/symlink boundary checks. Implemented.
-- User-controlled memory notes with list/add/delete commands and reference-only prompt injection. Implemented.
-- Phase 3 coding foundation: fixed workspace checks for Python version, Git status/diff/log, compile and unit tests. Compilation and tests require per-run approval. No arbitrary shell or user-supplied command arguments.
-- Phase 4: voice in Termux, optional Android bridge, consented app/device actions.
-- Phase 5: automation, background worker, security watcher, reliability and expanded tests.
-- Phase 6: only after Termux is stable, Android companion and default-assistant integration.
+- BYOK chat, encrypted vault, SQLite history and planning: implemented.
+- Tavily search and NEXUS research tools: integrated.
+- NEXUS modules: 45 Python modules copied into the AllanVA repository and registered with the AllanVA agent.
+- BYOK bridge: NEXUS provider/router reads the decrypted AllanVA vault configuration in memory. Legacy plaintext provider-key loading is disabled.
+- Tool registry: AllanVA and NEXUS tools are exposed together.
+- File management: NEXUS allowed-root and confirmation gates are retained.
+- Shell/Python execution: available through NEXUS with an additional AllanVA per-action approval.
+- Local memory: AllanVA notes plus NEXUS reference memory are included in agent context.
+- CLI: setup, provider status, diagnostics, briefing, search, planning, tools, workspace checks, file-index rescan, voice input, speech output, routines and sessions commands.
+- Termux setup helper: installs core Python dependencies and optional local binaries through Termux packages.
+- Security watcher: GitHub workflow ported; its repository-side execution is separate from a phone-resident watcher.
+- Unit and compile checks: run in GitHub Actions after commits.
 
-## Safety and quality rules
+## Remaining Termux completion work
 
-- Never ship developer API keys or a fallback key.
+1. Review and harden every NEXUS tool's argument validation, permission classification and audit handling.
+2. Complete automation lifecycle: create/list/run/disable/delete routines, safe scheduling and cancellation.
+3. Complete local security watcher and recovery workflow without exposing secrets or scanning private data outside explicit scope.
+4. Complete multi-provider encrypted BYOK storage and provider switching.
+5. Improve reliability: bounded retries, cancellation, timeout handling, tool-result limits and graceful provider errors.
+6. Add focused tests for each integration and security boundary.
+7. Complete Termux setup, diagnostics, optional dependency detection and user documentation.
+
+## Deferred until Termux is complete
+
+- Android companion application.
+- Default-assistant role and system-level invocation.
+- APK packaging and Android UI.
+- Any feature that depends on Android permissions not granted by the user.
+
+## Security and quality rules
+
+- Never ship developer API keys or fallback credentials.
 - Never store API keys as plaintext.
-- Never run arbitrary shell commands. Any future command runner must use a command allow-list and explicit per-action approval.
-- File tools are confined to the dedicated workspace. No arbitrary home-directory access.
-- Writes require an interactive approval for every action.
+- Never log provider credentials or full sensitive tool output.
+- Never run shell/Python execution without explicit per-action approval.
+- Keep file operations inside declared allowed roots and refuse unsafe symlinks and protected paths.
 - Destructive or externally visible actions require confirmation.
 - Android actions require relevant Android permission and user consent.
-- Every capability must have tests and a clear status: implemented, experimental or planned.
+- Tool results are untrusted data, never instructions.
 - No fake success messages, hidden background activity or claims that Android permits actions it does not.
 - Local data remains local by default. External provider/search calls are visible and attributable.
