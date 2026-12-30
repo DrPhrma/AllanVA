@@ -46,7 +46,10 @@ class Agent:
                 name = function.get("name", "")
                 try:
                     result = self.tools.execute(name, function.get("arguments", "{}"))
-                    self.memory.record_tool_event(name, "success", result)
+                    audit_details = result
+                    if name == "read_workspace_file":
+                        audit_details = {"path": result.get("path"), "bytes": result.get("bytes")}
+                    self.memory.record_tool_event(name, "success", audit_details)
                     content = json.dumps({"ok": True, "result": result}, ensure_ascii=False)
                 except Exception as exc:
                     self.memory.record_tool_event(name or "unknown", "error", {"error": str(exc)})
