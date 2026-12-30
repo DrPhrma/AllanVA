@@ -5,53 +5,128 @@ on:
   pull_request:
     types: [opened, closed]
 
+permissions:
+  contents: read
+
 jobs:
   notify:
     runs-on: ubuntu-latest
     steps:
-      - name: Send Update to WhatsApp Group
+      - name: Send Update to WhatsApp Group and verify delivery
+        id: whatsapp
         env:
           ID_INSTANCE: ${{ secrets.GREEN_ID_SECRET }}
           API_TOKEN: ${{ secrets.GREEN_API_TOKEN }}
           GROUP_ID: ${{ secrets.WHATSAPP_GROUP_ID }}
           ACTOR: ${{ github.actor }}
           REPO: ${{ github.repository }}
-          BRANCH: ${{ github.ref_name }}
-          COMMIT_MSG: ${{ github.event.head_commit.message }}
-          EVENT_URL: ${{ github.event.compare || github.event.pull_request.html_url }}
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+          COMMIT_MSG: ${{ github.event.head_commit.message || github.event.pull_request.title || github.event_name }}
+          EVENT_URL: ${{ github.event.pull_request.html_url || github.event.compare || github.server_url + '/' + github.repository + '/actions/runs/' + github.run_id }}
+        shell: bash
         run: |
-          HOST=$(printf "%s.%s.%s" "7107" "api" "greenapi.com")
-          ENDPOINT="https://${HOST}/waInstance${ID_INSTANCE}/sendMessage/${API_TOKEN}"
+          set -euo pipefail
 
-          jq -n \
-            --arg chatId "$GROUP_ID" \
-            --arg message "🚀 *GitHub Update*
-          *Repo:* $REPO ($BRANCH)
-          *Updated by:* $ACTOR
-          *Message:* $COMMIT_MSG
-          *Link:* $EVENT_URL" \
-            '{chatId: $chatId, message: $message}' | \
-          curl -f -s -S -X POST "$ENDPOINT" \
-            -H "Content-Type: application/json" \
-            -d @-
+          for name in ID_INSTANCE API_TOKEN GROUP_ID; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::WhatsApp configuration is incomplete: missing ${name} secret."
+              exit 1
+            fi
+          done
+
+          HOST="7107.api.greenapi.com"
+          BASE="https://${HOST}/waInstance${ID_INSTANCE}"
+          SEND_URL="${BASE}/sendMessage/${API_TOKEN}"
+          STATUS_URL="${BASE}/getMessage/${API_TOKEN}"
+          MESSAGE="$(printf '🚀 *GitHub Update*\n*Repo:* %s\n*Branch:* %s\n*Updated by:* %s\n*Message:* %s\n*Link:* %s' "$REPO" "$BRANCH" "$ACTOR" "$COMMIT_MSG" "$EVENT_URL")"
+
+          payload="$(jq -n --arg chatId "$GROUP_ID" --arg message "$MESSAGE" '{chatId:$chatId,message:$message}')"
+          send_body="$(mktemp)"
+          status_body="$(mktemp)"
+          trap 'rm -f "$send_body" "$status_body"' EXIT
+
+          send_code="$(curl --silent --show-error --connect-timeout 15 --max-time 40 \
+            --output "$send_body" --write-out '%{http_code}' \
+            --request POST "$SEND_URL" \
+            --header 'Content-Type: application/json' \
+            --data "$payload")"
+
+          if [[ ! "$send_code" =~ ^2 ]]; then
+            echo "::error::Green-API sendMessage returned HTTP $send_code."
+            cat "$send_body"
+            exit 1
+          fi
+
+          message_id="$(jq -r '.idMessage // empty' "$send_body")"
+          if [[ -z "$message_id" ]]; then
+            echo "::error::Green-API accepted no usable message ID. Response:"
+            cat "$send_body"
+            exit 1
+          fi
+          echo "Green-API accepted the WhatsApp notification. Message ID captured."
+
+          status_payload="$(jq -n --arg chatId "$GROUP_ID" --arg idMessage "$message_id" '{chatId:$chatId,idMessage:$idMessage}')"
+          last_status="unknown"
+          for attempt in $(seq 1 30); do
+            sleep 5
+            status_code="$(curl --silent --show-error --connect-timeout 15 --max-time 30 \
+              --output "$status_body" --write-out '%{http_code}' \
+              --request POST "$STATUS_URL" \
+              --header 'Content-Type: application/json' \
+              --data "$status_payload" || true)"
+
+            if [[ "$status_code" =~ ^2 ]]; then
+              last_status="$(jq -r '.statusMessage // "unknown"' "$status_body" 2>/dev/null || echo unknown)"
+              case "$last_status" in
+                delivered|read)
+                  echo "WhatsApp delivery confirmed: $last_status."
+                  exit 0
+                  ;;
+                failed|yellowCard|suspended)
+                  description="$(jq -r '.description // "No further explanation supplied."' "$status_body" 2>/dev/null || echo "No further explanation supplied.")"
+                  echo "::error::WhatsApp message status is $last_status. $description"
+                  exit 1
+                  ;;
+                sent|pending|unknown)
+                  ;;
+                *)
+                  echo "::warning::Green-API returned an unrecognised status: $last_status"
+                  ;;
+              esac
+            fi
+          done
+
+          echo "::warning::WhatsApp accepted message $message_id but delivery was not confirmed within 150 seconds. Last status: $last_status. Check the Green-API instance, group ID and message status journal."
 
       - name: Ping My Private Discord Server
+        if: ${{ always() }}
         env:
           WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK }}
           ACTOR: ${{ github.actor }}
           REPO: ${{ github.repository }}
-          BRANCH: ${{ github.ref_name }}
-          COMMIT_MSG: ${{ github.event.head_commit.message }}
-          EVENT_URL: ${{ github.event.compare || github.event.pull_request.html_url }}
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+          COMMIT_MSG: ${{ github.event.head_commit.message || github.event.pull_request.title || github.event_name }}
+          EVENT_URL: ${{ github.event.pull_request.html_url || github.event.compare || github.server_url + '/' + github.repository + '/actions/runs/' + github.run_id }}
+        shell: bash
         run: |
-          jq -n \
-            --arg content "🔔 **GitHub Update**
-          **Repo:** $REPO ($BRANCH)
-          **Updated by:** $ACTOR
-          **Message:** $COMMIT_MSG
-          **Link:** $EVENT_URL" \
-            '{content: $content}' | \
-          curl -f -s -S -X POST "$WEBHOOK_URL" \
-            -H "Content-Type: application/json" \
-            -d @-
-            
+          set -euo pipefail
+          if [[ -z "$WEBHOOK_URL" ]]; then
+            echo "::error::Discord webhook secret is missing."
+            exit 1
+          fi
+
+          MESSAGE="$(printf '🔔 **GitHub Update**\n**Repo:** %s\n**Branch:** %s\n**Updated by:** %s\n**Message:** %s\n**Link:** %s' "$REPO" "$BRANCH" "$ACTOR" "$COMMIT_MSG" "$EVENT_URL")"
+          payload="$(jq -n --arg content "$MESSAGE" '{content:$content}')"
+          response_file="$(mktemp)"
+          trap 'rm -f "$response_file"' EXIT
+          code="$(curl --silent --show-error --connect-timeout 15 --max-time 40 \
+            --output "$response_file" --write-out '%{http_code}' \
+            --request POST "$WEBHOOK_URL" \
+            --header 'Content-Type: application/json' \
+            --data "$payload")"
+          if [[ ! "$code" =~ ^2 ]]; then
+            echo "::error::Discord webhook returned HTTP $code."
+            cat "$response_file"
+            exit 1
+          fi
+          echo "Discord webhook accepted the notification (HTTP $code)."
