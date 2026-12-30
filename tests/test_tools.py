@@ -19,7 +19,8 @@ class ToolRegistryTests(unittest.TestCase):
     def test_only_registered_tools_are_exposed(self):
         names = [item["function"]["name"] for item in self.registry.definitions]
         self.assertEqual(names, ["get_local_time", "get_termux_environment",
-                                 "list_workspace", "read_workspace_file", "write_workspace_file"])
+                                 "list_workspace", "read_workspace_file",
+                                 "write_workspace_file", "run_workspace_check"])
 
     def test_local_time_returns_timezone_aware_value(self):
         result = self.call_tool("get_local_time", {})
