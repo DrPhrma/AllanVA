@@ -12,7 +12,7 @@ def valid_base_url(value: str) -> bool:
     return parsed.scheme == "https" and bool(parsed.netloc) and not parsed.username and not parsed.password
 
 def setup(vault: dict, passphrase: str):
-    print("\\nBYOK setup. No AllanVA developer keys or fallback credentials are used.")
+    print("\nBYOK setup. No AllanVA developer keys or fallback credentials are used.")
     provider = input("Provider label (e.g. Groq, OpenAI, compatible endpoint): ").strip()
     base = input("API base URL (HTTPS, e.g. https://api.groq.com/openai/v1): ").strip()
     if not valid_base_url(base):
@@ -31,7 +31,7 @@ def setup(vault: dict, passphrase: str):
     print("Encrypted local configuration saved.")
 
 def approve_workspace_write(action: str) -> bool:
-    print("\\nWORKSPACE WRITE APPROVAL REQUIRED")
+    print("\nWORKSPACE WRITE APPROVAL REQUIRED")
     print(action)
     print("This affects files only inside the dedicated AllanVA workspace.")
     return input("Type YES to approve this exact write: ").strip() == "YES"
@@ -51,21 +51,21 @@ def main():
         return 1
     memory = Memory()
     agent = Agent(vault["provider"], memory, approval_callback=approve_workspace_write)
-    print("\\nAllanVA 0.2.0 | Termux runtime | BYOK")
+    print("\nAllanVA 0.3.0 | Termux runtime | BYOK")
     print("Commands: /help /setup /search QUERY /plan TASK /tools /audit /workspace /clear /exit")
     try:
         while True:
             try:
-                line = input("\\nYou > ").strip()
+                line = input("\nYou > ").strip()
             except (EOFError, KeyboardInterrupt):
-                print("\\nAllanVA session ended.")
+                print("\nAllanVA session ended.")
                 break
             if not line:
                 continue
             if line == "/exit":
                 break
             if line == "/help":
-                print("/setup  change provider or keys\\n/search QUERY  search the web with Tavily\\n/plan TASK  generate a task plan\\n/tools  list available AI tools and permission levels\\n/audit  show recent tool execution events\\n/clear  clear local conversation history\\n/exit  quit")
+                print("/setup  change provider or keys\n/search QUERY  search the web with Tavily\n/plan TASK  generate a task plan\n/tools  list available AI tools and permission levels\n/audit  show recent tool execution events\n/clear  clear local conversation history\n/exit  quit")
                 continue
             if line == "/tools":
                 for item in agent.tools.descriptions:
@@ -98,18 +98,18 @@ def main():
                 try:
                     results = search_web(line[8:].strip(), vault.get("tavily_api_key",""))
                     for i, item in enumerate(results, 1):
-                        print(f"\\n[{i}] {item['title']}\\n{item['url']}\\n{item['content'][:1200]}")
+                        print(f"\n[{i}] {item['title']}\n{item['url']}\n{item['content'][:1200]}")
                 except Exception as exc:
                     print(f"Search error: {exc}")
                 continue
             if line.startswith("/plan "):
                 try:
-                    print("\\nAllanVA > " + agent.plan(line[6:].strip()))
+                    print("\nAllanVA > " + agent.plan(line[6:].strip()))
                 except Exception as exc:
                     print(f"Planning error: {exc}")
                 continue
             try:
-                print("\\nAllanVA > " + agent.ask(line))
+                print("\nAllanVA > " + agent.ask(line))
             except Exception as exc:
                 print(f"AI error: {exc}")
     finally:
