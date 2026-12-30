@@ -63,6 +63,37 @@ def save_routine(name: str, kind: str, payload: str, description: str = "") -> d
     return {"saved": True, "name": rname, "kind": rkind}
 
 
+def disable_routine(name: str) -> dict:
+    rname = (name or "").strip().lower().replace(" ", "_")
+    if not rname:
+        return {"error": "name is required."}
+    conn = memory.connect()
+    try:
+        _ensure_tables(conn)
+        cur = conn.execute("UPDATE routines SET enabled=0 WHERE name=?", (rname,))
+        conn.commit()
+        return {"disabled": bool(cur.rowcount), "name": rname,
+                "error": None if cur.rowcount else f"Routine '{rname}' not found."}
+    finally:
+        conn.close()
+
+
+def delete_routine(name: str) -> dict:
+    rname = (name or "").strip().lower().replace(" ", "_")
+    if not rname:
+        return {"error": "name is required."}
+    conn = memory.connect()
+    try:
+        _ensure_tables(conn)
+        cur = conn.execute("DELETE FROM routines WHERE name=?", (rname,))
+        conn.commit()
+        return {"deleted": bool(cur.rowcount), "name": rname,
+                "history_preserved": True,
+                "error": None if cur.rowcount else f"Routine '{rname}' not found."}
+    finally:
+        conn.close()
+
+
 def run_routine(name: str, timeout: int = 30) -> dict:
     rname = (name or "").strip().lower().replace(" ", "_")
     if not rname:
@@ -150,6 +181,10 @@ def _tool_routine(a: dict) -> dict:
         return save_routine(a.get("name") or "", a.get("kind") or "shell", a.get("payload") or "", a.get("description") or "")
     if act == "run":
         return run_routine(a.get("name") or "", timeout=int(a.get("timeout") or 30))
+    if act == "disable":
+        return disable_routine(a.get("name") or "")
+    if act == "delete":
+        return delete_routine(a.get("name") or "")
     return list_routines()
 
 
@@ -158,11 +193,11 @@ SCHEMAS = [
         "type": "function",
         "function": {
             "name": "manage_routine",
-            "description": "Save, list, or run a named shell or Python automation routine and record execution logs in SQLite.",
+            "description": "Save, list, run with approval, disable or delete a named shell or Python routine. Deleting a routine preserves its past run history.",
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "action": {"type": "string", "enum": ["save", "run", "list"]},
+                    "action": {"type": "string", "enum": ["save", "run", "list", "disable", "delete"]},
                     "name": {"type": "string"},
                     "description": {"type": "string"},
                     "kind": {"type": "string", "enum": ["shell", "python"]},
@@ -184,11 +219,17 @@ def main() -> None:
     s = sub.add_parser("save"); s.add_argument("name"); s.add_argument("kind", choices=["shell", "python"]); s.add_argument("payload"); s.add_argument("--desc", default="")
     r = sub.add_parser("run"); r.add_argument("name"); r.add_argument("--timeout", type=int, default=30)
     sub.add_parser("list")
+    d = sub.add_parser("disable"); d.add_argument("name")
+    x = sub.add_parser("delete"); x.add_argument("name")
     a = p.parse_args()
     if a.cmd == "save":
         print(json.dumps(save_routine(a.name, a.kind, a.payload, a.desc), indent=2))
     elif a.cmd == "run":
         print(json.dumps(run_routine(a.name, a.timeout), indent=2))
+    elif a.cmd == "disable":
+        print(json.dumps(disable_routine(a.name), indent=2))
+    elif a.cmd == "delete":
+        print(json.dumps(delete_routine(a.name), indent=2))
     else:
         print(json.dumps(list_routines(), indent=2))
 

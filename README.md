@@ -58,13 +58,14 @@ A registered tool does not prove that the underlying package, companion app, And
 - `/say TEXT` speak text using Termux:API
 - `/routines` list saved automation routines
 - `/sessions` list saved NEXUS sessions
+- `/schedule status|logs|cancel|diagnostics MINUTES` manage a fixed local diagnostics job (minimum 15-minute interval)
 - `/audit` show recent AllanVA tool activity
 - `/workspace` show the dedicated AllanVA workspace
 - `/memory`, `/remember TEXT`, `/forget ID` manage AllanVA notes
 - `/clear` clear AllanVA conversation history after confirmation
 - `/exit` quit
 
-The AI can also use the wider NEXUS tool collection directly in conversation, including memory, file operations, web research, Git, diagnostics, voice, routines and device integrations.
+The AI can also use the wider NEXUS tool collection directly in conversation, including memory, file operations, web research, Git, diagnostics, voice, routines and device integrations. Saved routines can be listed, run, disabled or deleted. Background scheduling is deliberately limited to fixed, read-only local diagnostics, not arbitrary user-supplied scripts.
 
 ## Permission model
 
@@ -88,7 +89,7 @@ No provider key is copied into source files, tool audit events, Git history or m
 
 ## Optional Termux and Android prerequisites
 
-For OCR and scanned PDFs, install the Tesseract and Poppler packages. For voice, battery, clipboard, notifications and text-to-speech, install the Termux:API Android companion app from the same trusted source as Termux, install the `termux-api` package, and grant Android permissions only when needed. For shared-storage features, run `termux-setup-storage` and grant the permission. Git and media helpers use the packages installed by the setup script.
+For OCR and scanned PDFs, install the Tesseract and Poppler packages. For voice, battery, clipboard, notifications, text-to-speech and background diagnostics scheduling, install the Termux:API Android companion app from the same trusted source as Termux, install the `termux-api` package, and grant Android permissions only when needed. Android's JobScheduler enforces a minimum periodic interval of 15 minutes, and actual execution timing is controlled by Android. For shared-storage features, run `termux-setup-storage` and grant the permission. Git and media helpers use the packages installed by the setup script.
 
 ## Local data
 

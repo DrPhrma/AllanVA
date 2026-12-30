@@ -35,6 +35,7 @@ def _check_binaries() -> dict[str, dict]:
         "termux-battery-status": "Termux:API battery info (pkg install termux-api)",
         "termux-clipboard-get": "Termux:API clipboard read (pkg install termux-api)",
         "termux-tts-speak": "Termux:API text-to-speech (pkg install termux-api)",
+        "termux-job-scheduler": "Background diagnostics scheduling (Termux:API)",
     }
     out = {}
     for b, note in bins.items():
@@ -59,6 +60,9 @@ def _check_python_modules() -> dict[str, bool]:
         "nexus.memory",
         "nexus.shell",
         "nexus.termux_api",
+        "nexus.scheduler",
+        "nexus.scheduled_diagnostics",
+        "nexus.tool_selector",
     ]
     res = {}
     for m in mods:

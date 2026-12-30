@@ -31,7 +31,9 @@ The current priority is to complete the Termux runtime before beginning Android 
 - File management: NEXUS allowed-root and confirmation gates are retained.
 - Shell/Python execution: available through NEXUS with an additional AllanVA per-action approval.
 - Local memory: AllanVA notes plus NEXUS reference memory are included in agent context.
-- CLI: setup, provider status, diagnostics, briefing, search, planning, tools, workspace checks, file-index rescan, voice input, speech output, routines and sessions commands.
+- CLI: setup, provider status, diagnostics, briefing, search, planning, tools, workspace checks, file-index rescan, voice input, speech output, routines, sessions and scheduled-diagnostics commands.
+- Routine lifecycle: save, list, run, disable and delete; deleting a routine preserves its execution history.
+- Background automation: Termux JobScheduler integration for fixed read-only diagnostics only. Arbitrary shell/Python routines are not scheduled unattended.
 - Termux setup helper: installs core Python dependencies and optional local binaries through Termux packages.
 - Security watcher: GitHub workflow ported; its repository-side execution is separate from a phone-resident watcher.
 - Unit and compile checks: run in GitHub Actions after commits.
@@ -39,7 +41,7 @@ The current priority is to complete the Termux runtime before beginning Android 
 ## Remaining Termux completion work
 
 1. Review and harden every NEXUS tool's argument validation, permission classification and audit handling.
-2. Complete automation lifecycle: create/list/run/disable/delete routines, safe scheduling and cancellation.
+2. Expand automation lifecycle with routine editing, stronger cancellation and clearer execution history. Fixed diagnostics scheduling is implemented; arbitrary scripts remain approval-only and are not run unattended.
 3. Complete local security watcher and recovery workflow without exposing secrets or scanning private data outside explicit scope.
 4. Complete multi-provider encrypted BYOK storage and provider switching.
 5. Improve reliability: bounded retries, cancellation, timeout handling, tool-result limits and graceful provider errors.
