@@ -166,8 +166,6 @@ class ToolRegistry:
         if len(encoded) > MAX_WRITE_BYTES:
             raise ToolError(f"File exceeds the {MAX_WRITE_BYTES}-byte write limit.")
         target = self._safe_path(raw_path)
-        target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        target = self._safe_path(raw_path)
         exists = target.exists()
         if exists and not overwrite:
             raise ToolError("File already exists. Set overwrite=true only if replacement is intended.")
@@ -177,7 +175,9 @@ class ToolRegistry:
             raise ToolError("Writing is disabled because no interactive approval handler is configured.")
         action = f"Write {len(encoded)} bytes to {target.relative_to(self.workspace)}" + (" (replace existing file)" if exists else "")
         if not self.approval_callback(action):
-            return {"approved": False, "message": "User declined the write. No file was changed."}
+            return {"approved": False, "message": "User declined the write. No file or directory was changed."}
+        target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        target = self._safe_path(raw_path)
         if exists:
             target.write_bytes(encoded)
         else:
