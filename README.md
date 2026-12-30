@@ -67,7 +67,7 @@ A registered tool does not prove that the underlying package, companion app, And
 - `/clear` clear AllanVA conversation history after confirmation
 - `/exit` quit
 
-The AI can also use the wider NEXUS tool collection directly in conversation, including memory, file operations, web research, Git, diagnostics, voice, routines and device integrations. Saved routines can be listed, run, disabled or deleted. Background scheduling is deliberately limited to fixed, read-only local diagnostics, not arbitrary user-supplied scripts.
+The AI can also use the wider NEXUS tool collection directly in conversation, including memory, file operations, web research, Git, diagnostics, voice, routines and device integrations. Saved routines can be listed, run, disabled or deleted. Background scheduling is deliberately limited to fixed, read-only local diagnostics and repository secret scanning, not arbitrary user-supplied scripts.
 
 ## Permission model
 

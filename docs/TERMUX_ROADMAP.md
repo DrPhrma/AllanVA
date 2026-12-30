@@ -33,7 +33,7 @@ The current priority is to complete the Termux runtime before beginning Android 
 - Local memory: AllanVA notes plus NEXUS reference memory are included in agent context.
 - CLI: setup, provider status, diagnostics, briefing, search, planning, tools, workspace checks, file-index rescan, voice input, speech output, routines, sessions and scheduled-diagnostics commands.
 - Routine lifecycle: save, list, run, disable and delete; deleting a routine preserves its execution history.
-- Background automation: Termux JobScheduler integration for fixed read-only diagnostics only. Arbitrary shell/Python routines are not scheduled unattended.
+- Background automation: Termux JobScheduler integration for fixed read-only diagnostics plus the local repository secret/permission scan. Arbitrary shell/Python routines are not scheduled unattended.
 - Termux setup helper: installs core Python dependencies and optional local binaries through Termux packages.
 - Security watcher: GitHub workflow ported; local `/security` scan checks repository text files for common credential formats and verifies AllanVA vault permissions. It reports file/line only and never prints matched values.
 - Unit and compile checks: run in GitHub Actions after commits.
