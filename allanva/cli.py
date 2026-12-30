@@ -52,7 +52,7 @@ def main():
     memory = Memory()
     agent = Agent(vault["provider"], memory, approval_callback=approve_workspace_write)
     print("\nAllanVA 0.3.0 | Termux runtime | BYOK")
-    print("Commands: /help /setup /search QUERY /plan TASK /tools /audit /workspace /clear /exit")
+    print("Commands: /help /setup /search QUERY /plan TASK /tools /audit /workspace /memory /remember TEXT /forget ID /clear /exit")
     try:
         while True:
             try:
@@ -70,6 +70,27 @@ def main():
             if line == "/tools":
                 for item in agent.tools.descriptions:
                     print(f"{item['name']} | risk={item['risk']} | approval={item['approval']}")
+                continue
+            if line == "/memory":
+                notes = memory.saved_notes()
+                if not notes:
+                    print("No saved memory notes.")
+                for note_id, note, created in notes:
+                    print(f"{note_id} | {created} | {note}")
+                continue
+            if line.startswith("/remember "):
+                try:
+                    note_id = memory.add_note(line[10:])
+                    print(f"Saved memory note #{note_id}.")
+                except ValueError as exc:
+                    print(f"Memory error: {exc}")
+                continue
+            if line.startswith("/forget "):
+                try:
+                    note_id = int(line[8:].strip())
+                    print("Memory note deleted." if memory.delete_note(note_id) else "No note with that ID.")
+                except ValueError:
+                    print("Usage: /forget ID")
                 continue
             if line == "/workspace":
                 print("Workspace: " + str(agent.tools.workspace))
