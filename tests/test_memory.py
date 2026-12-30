@@ -35,5 +35,16 @@ class MemoryNotesTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.memory.add_note("x" * 2001)
 
+    def test_notes_reject_secrets(self):
+        with self.assertRaisesRegex(ValueError, "cannot contain"):
+            self.memory.add_note("api_key=gsk_" + "A" * 28)
+
+    def test_chat_history_redacts_secret_tokens(self):
+        secret = "gsk_" + "B" * 28
+        self.memory.add("user", "please remember " + secret)
+        stored = self.memory.recent(1)[0]["content"]
+        self.assertNotIn(secret, stored)
+        self.assertIn("[REDACTED]", stored)
+
 if __name__ == "__main__":
     unittest.main()

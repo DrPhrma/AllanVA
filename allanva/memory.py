@@ -1,10 +1,30 @@
 """Local SQLite conversation memory and tool audit log."""
 import json
 import os
+import re
 import sqlite3
 from .security import APP_DIR
 
 DB = APP_DIR / "memory.sqlite3"
+
+_SECRET_PATTERNS = (
+    re.compile(r"\b(?:sk-[A-Za-z0-9_-]{16,}|gsk_[A-Za-z0-9_-]{16,}|AIza[0-9A-Za-z_-]{20,}|gh[pousr]_[A-Za-z0-9]{20,})\b"),
+    re.compile(r"(?i)\b(api[_-]?key|password|passwd|secret|token)\s*[:=]\s*[^\s,;]+"),
+    re.compile(r"(?i)\bBearer\s+[^\s,;]+"),
+)
+
+
+def _contains_secret(text: str) -> bool:
+    return any(pattern.search(text) for pattern in _SECRET_PATTERNS)
+
+
+def _redact_secrets(text: str) -> str:
+    clean = text
+    clean = _SECRET_PATTERNS[0].sub("[REDACTED]", clean)
+    clean = _SECRET_PATTERNS[1].sub(lambda m: m.group(1) + "=[REDACTED]", clean)
+    clean = _SECRET_PATTERNS[2].sub("Bearer [REDACTED]", clean)
+    return clean
+
 
 class Memory:
     def __init__(self):
@@ -23,7 +43,8 @@ class Memory:
         self.db.commit()
 
     def add(self, role: str, content: str):
-        self.db.execute("INSERT INTO messages(role,content) VALUES(?,?)", (role, content))
+        safe_content = _redact_secrets(str(content))
+        self.db.execute("INSERT INTO messages(role,content) VALUES(?,?)", (role, safe_content))
         self.db.commit()
 
     def recent(self, limit: int = 16) -> list[dict]:
@@ -49,6 +70,8 @@ class Memory:
         clean = content.strip()
         if not clean or len(clean) > 2000:
             raise ValueError("A memory note must contain 1 to 2000 characters.")
+        if _contains_secret(clean):
+            raise ValueError("Memory notes cannot contain API keys, passwords or tokens.")
         cursor = self.db.execute("INSERT INTO saved_notes(content) VALUES(?)", (clean,))
         self.db.commit()
         return int(cursor.lastrowid)
