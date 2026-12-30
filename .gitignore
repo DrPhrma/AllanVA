@@ -9,3 +9,15 @@ venv/
 .data/
 config.json
 vault.json
+
+# NEXUS compatibility data and local-only artifacts
+.nexus/
+nexus_downloads/
+*.sqlite
+*.log
+*.key
+*.bak
+*.pre-*
+build/
+dist/
+
