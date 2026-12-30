@@ -1,22 +1,33 @@
 import json
+import tempfile
 import unittest
+from pathlib import Path
 from allanva.tools import ToolError, ToolRegistry
 
 class ToolRegistryTests(unittest.TestCase):
     def setUp(self):
-        self.registry = ToolRegistry()
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name) / "workspace"
+        self.registry = ToolRegistry(self.root, approval_callback=lambda _: True)
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def call_tool(self, name, args):
+        return self.registry.execute(name, json.dumps(args))
 
     def test_only_registered_tools_are_exposed(self):
         names = [item["function"]["name"] for item in self.registry.definitions]
-        self.assertEqual(names, ["get_local_time", "get_termux_environment"])
+        self.assertEqual(names, ["get_local_time", "get_termux_environment",
+                                 "list_workspace", "read_workspace_file", "write_workspace_file"])
 
     def test_local_time_returns_timezone_aware_value(self):
-        result = self.registry.execute("get_local_time", "{}")
+        result = self.call_tool("get_local_time", {})
         self.assertIn("T", result["local_time"])
         self.assertTrue(result["utc_offset"])
 
     def test_environment_diagnostics_do_not_return_secrets(self):
-        result = self.registry.execute("get_termux_environment", "{}")
+        result = self.call_tool("get_termux_environment", {})
         self.assertIn("python", result)
         self.assertNotIn("api_key", json.dumps(result).lower())
         self.assertNotIn("token", json.dumps(result).lower())
@@ -25,13 +36,59 @@ class ToolRegistryTests(unittest.TestCase):
         with self.assertRaises(ToolError):
             self.registry.execute("run_shell", "{}")
 
-    def test_arguments_are_strict(self):
+    def test_strict_arguments(self):
         with self.assertRaises(ToolError):
             self.registry.execute("get_local_time", '{"command":"id"}')
 
     def test_invalid_json_is_rejected(self):
         with self.assertRaises(ToolError):
             self.registry.execute("get_local_time", "{broken")
+
+    def test_write_requires_approval_and_then_read_works(self):
+        result = self.call_tool("write_workspace_file", {
+            "path":"notes/hello.txt", "content":"hello", "overwrite":False
+        })
+        self.assertTrue(result["approved"])
+        read = self.call_tool("read_workspace_file", {"path":"notes/hello.txt"})
+        self.assertEqual(read["content"], "hello")
+
+    def test_declined_write_does_not_create_file_or_directory(self):
+        registry = ToolRegistry(self.root, approval_callback=lambda _: False)
+        result = registry.execute("write_workspace_file", json.dumps({
+            "path":"nope/file.txt", "content":"x", "overwrite":False
+        }))
+        self.assertFalse(result["approved"])
+        self.assertFalse((self.root / "nope").exists())
+
+    def test_write_without_approval_handler_is_blocked(self):
+        registry = ToolRegistry(self.root)
+        with self.assertRaises(ToolError):
+            registry.execute("write_workspace_file", json.dumps({
+                "path":"x.txt", "content":"x", "overwrite":False
+            }))
+
+    def test_parent_traversal_is_blocked(self):
+        with self.assertRaises(ToolError):
+            self.call_tool("read_workspace_file", {"path":"../outside.txt"})
+
+    def test_absolute_paths_are_blocked(self):
+        with self.assertRaises(ToolError):
+            self.call_tool("read_workspace_file", {"path":str(Path(self.temp.name) / "outside")})
+
+    def test_symlinks_are_blocked(self):
+        outside = Path(self.temp.name) / "outside.txt"
+        outside.write_text("private", encoding="utf-8")
+        (self.root / "link.txt").symlink_to(outside)
+        with self.assertRaises(ToolError):
+            self.call_tool("read_workspace_file", {"path":"link.txt"})
+
+    def test_existing_file_is_not_overwritten_without_flag(self):
+        (self.root / "existing.txt").write_text("original", encoding="utf-8")
+        with self.assertRaises(ToolError):
+            self.call_tool("write_workspace_file", {
+                "path":"existing.txt", "content":"changed", "overwrite":False
+            })
+        self.assertEqual((self.root / "existing.txt").read_text(), "original")
 
 if __name__ == "__main__":
     unittest.main()
