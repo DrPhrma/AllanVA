@@ -88,7 +88,8 @@ INTENTS = {
     ),
     "security": (
         ("security scan", "scan for secrets", "check for leaked keys",
-         "check repository security", "secret scan", "vault permissions"),
+         "check repository security", "secret scan", "vault permissions",
+         "scan repository", "leaked keys", "secret leak"),
         {"run_security_scan"},
     ),
 }
