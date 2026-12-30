@@ -1,6 +1,7 @@
 """Termux command-line interface for AllanVA."""
 from __future__ import annotations
 import getpass
+import json
 from urllib.parse import urlparse
 from .security import load_vault, save_vault
 from .memory import Memory
@@ -118,8 +119,21 @@ def main():
             if line.startswith("/check "):
                 operation = line[7:].strip()
                 try:
-                    result = agent.tools.execute("run_workspace_check", __import__("json").dumps({"operation": operation}))
-                    print("\\nWorkspace check:", result)
+                    result = agent.tools.execute("run_workspace_check", json.dumps({"operation": operation}))
+                    if not result.get("approved", True):
+                        print("Workspace check declined.")
+                    else:
+                        memory.record_tool_event("run_workspace_check", "success" if result.get("returncode") == 0 else "error",
+                                                 {"operation": operation, "returncode": result.get("returncode"),
+                                                  "timed_out": result.get("timed_out", False)})
+                        print(f"\\nOperation: {operation}")
+                        print(f"Exit code: {result.get('returncode')}")
+                        if result.get("stdout"):
+                            print(result["stdout"])
+                        if result.get("stderr"):
+                            print("STDERR:\\n" + result["stderr"])
+                        if result.get("timed_out"):
+                            print("Operation timed out after 30 seconds.")
                 except Exception as exc:
                     print(f"Check error: {exc}")
                 continue
