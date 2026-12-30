@@ -30,6 +30,12 @@ def setup(vault: dict, passphrase: str):
     save_vault(vault, passphrase)
     print("Encrypted local configuration saved.")
 
+def approve_workspace_write(action: str) -> bool:
+    print("\\nWORKSPACE WRITE APPROVAL REQUIRED")
+    print(action)
+    print("This affects files only inside the dedicated AllanVA workspace.")
+    return input("Type YES to approve this exact write: ").strip() == "YES"
+
 def main():
     try:
         vault = load_vault()
@@ -44,9 +50,9 @@ def main():
         print("Run allanva again after completing setup.")
         return 1
     memory = Memory()
-    agent = Agent(vault["provider"], memory)
+    agent = Agent(vault["provider"], memory, approval_callback=approve_workspace_write)
     print("\\nAllanVA 0.2.0 | Termux runtime | BYOK")
-    print("Commands: /help /setup /search QUERY /plan TASK /tools /audit /clear /exit")
+    print("Commands: /help /setup /search QUERY /plan TASK /tools /audit /workspace /clear /exit")
     try:
         while True:
             try:
@@ -65,6 +71,10 @@ def main():
                 for item in agent.tools.descriptions:
                     print(f"{item['name']} | risk={item['risk']} | approval={item['approval']}")
                 continue
+            if line == "/workspace":
+                print("Workspace: " + str(agent.tools.workspace))
+                print("AI file access is confined to this directory. Writes require typing YES.")
+                continue
             if line == "/audit":
                 events = memory.recent_tool_events()
                 if not events:
@@ -76,7 +86,7 @@ def main():
                 p = getpass.getpass("Vault passphrase to save setup: ")
                 setup(vault, p)
                 if vault.get("provider"):
-                    agent = Agent(vault["provider"], memory)
+                    agent = Agent(vault["provider"], memory, approval_callback=approve_workspace_write)
                 continue
             if line == "/clear":
                 confirm = input("Delete local conversation history? Type CLEAR: ")
