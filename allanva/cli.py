@@ -65,7 +65,7 @@ def main():
             if line == "/exit":
                 break
             if line == "/help":
-                print("/setup  change provider or keys\n/search QUERY  search the web with Tavily\n/plan TASK  generate a task plan\n/tools  list available AI tools and permission levels\n/audit  show recent tool execution events\n/clear  clear local conversation history\n/exit  quit")
+                print("/setup  change provider or keys\n/search QUERY  search the web with Tavily\n/plan TASK  generate a task plan\n/tools  list available AI tools and permission levels\n/audit  show recent tool execution events\n/workspace  show scoped workspace\n/memory  list saved notes\n/remember TEXT  save a memory note\n/forget ID  delete a memory note\n/clear  clear local conversation history\n/exit  quit")
                 continue
             if line == "/tools":
                 for item in agent.tools.descriptions:
