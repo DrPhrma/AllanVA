@@ -55,7 +55,7 @@ class NexusByokTests(unittest.TestCase):
         for name, args in (
             ("listen_speech", {}),
             ("speak_aloud", {"text": "test"}),
-            ("find_pdfs", {}),
+            ("find_pdfs", {"query": "test"}),
             ("open_file", {"number": 1}),
         ):
             result = registry.execute(name, json.dumps(args))
