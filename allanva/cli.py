@@ -1,0 +1,100 @@
+"""Termux command-line interface for AllanVA."""
+from __future__ import annotations
+import getpass, os, re, sys
+from urllib.parse import urlparse
+from .security import load_vault, save_vault
+from .memory import Memory
+from .agent import Agent
+from .research import search_web
+
+def valid_base_url(value: str) -> bool:
+    parsed = urlparse(value)
+    return parsed.scheme == "https" and bool(parsed.netloc) and not parsed.username and not parsed.password
+
+def setup(vault: dict, passphrase: str):
+    print("\nBYOK setup. No AllanVA developer keys or fallback credentials are used.")
+    provider = input("Provider label (e.g. Groq, OpenAI, compatible endpoint): ").strip()
+    base = input("API base URL (HTTPS, e.g. https://api.groq.com/openai/v1): ").strip()
+    if not valid_base_url(base):
+        print("Rejected: use a valid HTTPS API base URL.")
+        return
+    model = input("Model ID: ").strip()
+    key = getpass.getpass("Provider API key (hidden): ").strip()
+    if not provider or not model or not key:
+        print("Setup cancelled: provider, model and key are required.")
+        return
+    tavily = getpass.getpass("Tavily API key (hidden, Enter to skip): ").strip()
+    vault["provider"] = {"label":provider, "base_url":base, "model":model, "api_key":key}
+    if tavily:
+        vault["tavily_api_key"] = tavily
+    save_vault(vault, passphrase)
+    print("Encrypted local configuration saved.")
+
+def main():
+    try:
+        vault = load_vault()
+    except Exception as exc:
+        print(f"Vault error: {exc}")
+        return 2
+    # Ask once more only when modifying settings; passphrase is never written to disk.
+    if not vault.get("provider"):
+        print("No AI provider configured yet.")
+        p = getpass.getpass("Vault passphrase to save setup: ")
+        setup(vault, p)
+    if not vault.get("provider"):
+        print("Run allanva again after completing setup.")
+        return 1
+    memory = Memory()
+    agent = Agent(vault["provider"], memory)
+    print("\nAllanVA 0.1.0 | Termux runtime | BYOK")
+    print("Commands: /help /setup /search QUERY /plan TASK /clear /exit")
+    try:
+        while True:
+            try:
+                line = input("\nYou > ").strip()
+            except (EOFError, KeyboardInterrupt):
+                print("\nAllanVA session ended.")
+                break
+            if not line:
+                continue
+            if line == "/exit":
+                break
+            if line == "/help":
+                print("/setup  change provider or keys\n/search QUERY  search the web with Tavily\n/plan TASK  generate a task plan\n/clear  clear local conversation history\n/exit  quit")
+                continue
+            if line == "/setup":
+                p = getpass.getpass("Vault passphrase to save setup: ")
+                setup(vault, p)
+                if vault.get("provider"):
+                    agent = Agent(vault["provider"], memory)
+                continue
+            if line == "/clear":
+                confirm = input("Delete local conversation history? Type CLEAR: ")
+                if confirm == "CLEAR":
+                    memory.clear()
+                    print("Conversation history cleared.")
+                continue
+            if line.startswith("/search "):
+                try:
+                    results = search_web(line[8:].strip(), vault.get("tavily_api_key",""))
+                    for i, item in enumerate(results, 1):
+                        print(f"\n[{i}] {item['title']}\n{item['url']}\n{item['content'][:1200]}")
+                except Exception as exc:
+                    print(f"Search error: {exc}")
+                continue
+            if line.startswith("/plan "):
+                try:
+                    print("\nAllanVA > " + agent.plan(line[6:].strip()))
+                except Exception as exc:
+                    print(f"Planning error: {exc}")
+                continue
+            try:
+                print("\nAllanVA > " + agent.ask(line))
+            except Exception as exc:
+                print(f"AI error: {exc}")
+    finally:
+        memory.close()
+    return 0
+
+if __name__ == "__main__":
+    raise SystemExit(main())
