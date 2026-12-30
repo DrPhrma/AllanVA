@@ -115,6 +115,14 @@ def main():
                     memory.clear()
                     print("Conversation history cleared.")
                 continue
+            if line.startswith("/check "):
+                operation = line[7:].strip()
+                try:
+                    result = agent.tools.execute("run_workspace_check", __import__("json").dumps({"operation": operation}))
+                    print("\\nWorkspace check:", result)
+                except Exception as exc:
+                    print(f"Check error: {exc}")
+                continue
             if line.startswith("/search "):
                 try:
                     results = search_web(line[8:].strip(), vault.get("tavily_api_key",""))
