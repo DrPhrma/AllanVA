@@ -32,11 +32,11 @@ def setup(vault: dict, passphrase: str):
     save_vault(vault, passphrase)
     print("Encrypted local configuration saved.")
 
-def approve_workspace_write(action: str) -> bool:
-    print("\nWORKSPACE WRITE APPROVAL REQUIRED")
+def approve_action(action: str) -> bool:
+    print("\nALLANVA ACTION APPROVAL REQUIRED")
     print(action)
-    print("This affects files only inside the dedicated AllanVA workspace.")
-    return input("Type YES to approve this exact write: ").strip() == "YES"
+    print("Review the exact operation above. Declining means it will not run.")
+    return input("Type YES to approve this exact action: ").strip() == "YES"
 
 def main():
     try:
@@ -57,7 +57,7 @@ def main():
         print(f"BYOK bridge error: {exc}")
         return 1
     memory = Memory()
-    agent = Agent(vault["provider"], memory, approval_callback=approve_workspace_write)
+    agent = Agent(vault["provider"], memory, approval_callback=approve_action)
     print("\nAllanVA 0.5.0 | NEXUS capability port | Termux runtime | BYOK")
     print("Commands: /help /setup /search QUERY /plan TASK /tools /audit /workspace /check OPERATION /memory /remember TEXT /forget ID /clear /exit")
     try:
@@ -117,7 +117,7 @@ def main():
                 setup(vault, p)
                 if vault.get("provider"):
                     nexus_config.configure_byok(vault["provider"])
-                    agent = Agent(vault["provider"], memory, approval_callback=approve_workspace_write)
+                    agent = Agent(vault["provider"], memory, approval_callback=approve_action)
                 continue
             if line == "/clear":
                 confirm = input("Delete local conversation history? Type CLEAR: ")
