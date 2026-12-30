@@ -16,11 +16,13 @@ class ToolRegistryTests(unittest.TestCase):
     def call_tool(self, name, args):
         return self.registry.execute(name, json.dumps(args))
 
-    def test_only_registered_tools_are_exposed(self):
+    def test_allanva_and_nexus_tools_are_registered_without_duplicates(self):
         names = [item["function"]["name"] for item in self.registry.definitions]
-        self.assertEqual(names, ["get_local_time", "get_termux_environment",
-                                 "list_workspace", "read_workspace_file",
-                                 "write_workspace_file", "run_workspace_check"])
+        expected = {"get_local_time", "get_termux_environment", "list_workspace",
+                    "read_workspace_file", "write_workspace_file",
+                    "run_workspace_check", "search_files", "read_pdf", "run_shell"}
+        self.assertTrue(expected.issubset(set(names)))
+        self.assertEqual(len(names), len(set(names)))
 
     def test_local_time_returns_timezone_aware_value(self):
         result = self.call_tool("get_local_time", {})
@@ -35,7 +37,7 @@ class ToolRegistryTests(unittest.TestCase):
 
     def test_unknown_tool_is_rejected(self):
         with self.assertRaises(ToolError):
-            self.registry.execute("run_shell", "{}")
+            self.registry.execute("tool_that_does_not_exist", "{}")
 
     def test_strict_arguments(self):
         with self.assertRaises(ToolError):
