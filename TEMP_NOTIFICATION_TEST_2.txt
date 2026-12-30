@@ -1,3 +1,0 @@
-Second temporary notification test.
-
-Added at the user's request to trigger another GitHub Actions notification run. Remove after testing.
