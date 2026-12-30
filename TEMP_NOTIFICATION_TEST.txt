@@ -1,3 +1,0 @@
-Temporary notification test.
-
-This file was added only to trigger the GitHub Actions WhatsApp and Discord notification workflow. It can be deleted after the test.
