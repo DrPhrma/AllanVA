@@ -2,6 +2,7 @@
 from __future__ import annotations
 import getpass
 import json
+import re
 from urllib.parse import urlparse
 from .security import load_vault, save_vault
 from .memory import Memory
@@ -13,24 +14,62 @@ def valid_base_url(value: str) -> bool:
     parsed = urlparse(value)
     return parsed.scheme == "https" and bool(parsed.netloc) and not parsed.username and not parsed.password
 
-def setup(vault: dict, passphrase: str):
+def provider_slug(label: str) -> str:
+    slug = re.sub(r"[^a-z0-9_-]+", "_", (label or "").strip().lower()).strip("_")
+    if not slug:
+        raise ValueError("Provider label must contain letters or numbers.")
+    return slug[:60]
+
+
+def provider_profiles(vault: dict) -> dict:
+    profiles = vault.get("providers")
+    if isinstance(profiles, dict) and profiles:
+        return {str(name).lower(): value for name, value in profiles.items()
+                if isinstance(value, dict)}
+    legacy = vault.get("provider")
+    if isinstance(legacy, dict) and legacy:
+        return {provider_slug(legacy.get("label") or "byok"): legacy}
+    return {}
+
+
+def active_provider_name(vault: dict, profiles: dict | None = None) -> str:
+    available = profiles if profiles is not None else provider_profiles(vault)
+    requested = str(vault.get("active_provider") or "").strip().lower()
+    return requested if requested in available else next(iter(available), "")
+
+def setup(vault: dict, passphrase: str) -> bool:
     print("\nBYOK setup. No AllanVA developer keys or fallback credentials are used.")
     provider = input("Provider label (e.g. Groq, OpenAI, compatible endpoint): ").strip()
     base = input("API base URL (HTTPS, e.g. https://api.groq.com/openai/v1): ").strip()
     if not valid_base_url(base):
-        print("Rejected: use a valid HTTPS API base URL.")
-        return
+        print("Rejected: use a valid HTTPS API URL.")
+        return False
     model = input("Model ID: ").strip()
     key = getpass.getpass("Provider API key (hidden): ").strip()
     if not provider or not model or not key:
         print("Setup cancelled: provider, model and key are required.")
-        return
-    tavily = getpass.getpass("Tavily API key (hidden, Enter to skip): ").strip()
-    vault["provider"] = {"label":provider, "base_url":base, "model":model, "api_key":key}
+        return False
+    tavily = getpass.getpass("Tavily API key (hidden, Enter to keep current): ").strip()
+    candidate = dict(vault)
+    profile = {"label": provider, "base_url": base, "model": model, "api_key": key}
+    profiles = provider_profiles(candidate)
+    slug = provider_slug(provider)
+    profiles[slug] = profile
+    candidate["providers"] = profiles
+    candidate["active_provider"] = slug
+    candidate["provider"] = profile
     if tavily:
-        vault["tavily_api_key"] = tavily
-    save_vault(vault, passphrase)
-    print("Encrypted local configuration saved.")
+        candidate["tavily_api_key"] = tavily
+    try:
+        save_vault(candidate, passphrase)
+    except Exception as exc:
+        print(f"Vault update failed. Existing credentials were not changed: {exc}")
+        return False
+    vault.clear()
+    vault.update(candidate)
+    print(f"Encrypted BYOK profile '{slug}' saved and activated.")
+    return True
+
 
 def approve_action(action: str) -> bool:
     print("\nALLANVA ACTION APPROVAL REQUIRED")
@@ -44,15 +83,21 @@ def main():
     except Exception as exc:
         print(f"Vault error: {exc}")
         return 2
-    if not vault.get("provider"):
+    profiles = provider_profiles(vault)
+    active = active_provider_name(vault, profiles)
+    if not profiles:
         print("No AI provider configured yet.")
         p = getpass.getpass("Vault passphrase to save setup: ")
-        setup(vault, p)
-    if not vault.get("provider"):
-        print("Run allanva again after completing setup.")
+        if not setup(vault, p):
+            return 1
+        profiles = provider_profiles(vault)
+        active = active_provider_name(vault, profiles)
+    if not profiles or active not in profiles:
+        print("Run AllanVA again after completing provider setup.")
         return 1
+    vault["provider"] = profiles[active]
     try:
-        nexus_config.configure_byok(vault["provider"])
+        nexus_config.configure_byok(vault["provider"], profiles, active)
     except Exception as exc:
         print(f"BYOK bridge error: {exc}")
         return 1
@@ -72,7 +117,7 @@ def main():
             if line == "/exit":
                 break
             if line == "/help":
-                print("/setup  change BYOK provider or keys\n/provider  show configured BYOK provider without key\n/status  show runtime and registered capability status\n/doctor  run local diagnostics\n/brief  show device and project briefing\n/search QUERY  search the web with Tavily\n/plan TASK  generate a task plan\n/tools  list available AI tools and permission levels\n/check OPERATION  run a fixed workspace check (python_version, git_status, git_diff_stat, git_log, python_compile, python_tests)\n/audit  show recent tool execution events\n/workspace  show scoped workspace\n/memory  list saved notes\n/remember TEXT  save a memory note\n/forget ID  delete a memory note\n/clear  clear local conversation history\n/exit  quit")
+                print("/setup  change BYOK provider or keys\n/provider  list saved BYOK profiles\n/provider switch LABEL  switch active encrypted profile\n/status  show runtime and registered capability status\n/doctor  run local diagnostics\n/brief  show device and project briefing\n/search QUERY  search the web with Tavily\n/plan TASK  generate a task plan\n/tools  list available AI tools and permission levels\n/check OPERATION  run a fixed workspace check (python_version, git_status, git_diff_stat, git_log, python_compile, python_tests)\n/audit  show recent tool execution events\n/workspace  show scoped workspace\n/memory  list saved notes\n/remember TEXT  save a memory note\n/forget ID  delete a memory note\n/clear  clear local conversation history\n/exit  quit")
                 continue
             if line == "/tools":
                 if agent.tools._nexus_load_error:
@@ -81,8 +126,33 @@ def main():
                     print(f"{item['name']} | risk={item['risk']} | approval={item['approval']}")
                 continue
             if line == "/provider":
-                p = vault.get("provider", {})
-                print(f"Provider: {p.get('label', 'configured')} | Model: {p.get('model', 'unknown')} | Endpoint: {p.get('base_url', 'unknown')} | API key: configured in encrypted vault (hidden)")
+                current = vault.get("provider", {})
+                active = active_provider_name(vault)
+                available = ", ".join(sorted(provider_profiles(vault)))
+                print(f"Active: {active or 'none'} | Model: {current.get('model', 'unknown')} | Endpoint: {current.get('base_url', 'unknown')}")
+                print("Saved BYOK profiles: " + (available or "none"))
+                print("API keys remain encrypted and hidden. Add another profile with /setup.")
+                continue
+            if line.startswith("/provider switch "):
+                target_label = line[len("/provider switch "):].strip()
+                try:
+                    profiles = provider_profiles(vault)
+                    target = provider_slug(target_label)
+                    if target not in profiles:
+                        print("No saved BYOK profile named '" + target + "'. Use /provider to list profiles.")
+                    else:
+                        candidate = dict(vault)
+                        candidate["providers"] = profiles
+                        candidate["active_provider"] = target
+                        candidate["provider"] = profiles[target]
+                        save_vault(candidate)
+                        vault.clear()
+                        vault.update(candidate)
+                        nexus_config.configure_byok(vault["provider"], profiles, target)
+                        agent = Agent(vault["provider"], memory, approval_callback=approve_action)
+                        print("Active BYOK provider switched to " + target + ".")
+                except Exception as exc:
+                    print(f"Provider switch failed: {exc}")
                 continue
             if line == "/status":
                 try:

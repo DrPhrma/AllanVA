@@ -1,32 +1,78 @@
-"""NEXUS compatibility configuration backed by AllanVA's encrypted BYOK vault.
-
-No plaintext credential file or developer-owned key is used. ENV_FILE is retained only for legacy non-secret preferences such as VISION_MODEL.
-"""
-import os
-
-ENV_FILE = os.path.expanduser("~/.nexus/.env")
+"""NEXUS provider compatibility backed exclusively by AllanVA's encrypted BYOK vault."""
 _BYOK = {}
+_BYOK_PROFILES = {}
+_ACTIVE_BYOK = ""
 MAIN_MODEL = ""
 FAST_MODEL = ""
 API_URL = ""
 
 
-def configure_byok(provider: dict) -> None:
-    global _BYOK, MAIN_MODEL, FAST_MODEL, API_URL
-    if not isinstance(provider, dict):
-        raise ValueError("AllanVA provider configuration is invalid.")
-    base_url = str(provider.get("base_url") or "").strip().rstrip("/")
-    model = str(provider.get("model") or "").strip()
-    api_key = str(provider.get("api_key") or "").strip()
+def _clean_profile(profile: dict) -> dict:
+    if not isinstance(profile, dict):
+        raise ValueError("AllanVA provider profile is invalid.")
+    base_url = str(profile.get("base_url") or "").strip().rstrip("/")
+    model = str(profile.get("model") or "").strip()
+    api_key = str(profile.get("api_key") or "").strip()
     if not base_url.startswith("https://") or not model or not api_key:
         raise ValueError("AllanVA BYOK provider configuration is incomplete.")
-    _BYOK = {"base_url": base_url, "model": model, "api_key": api_key}
-    MAIN_MODEL = model
-    FAST_MODEL = model
-    API_URL = base_url + "/chat/completions"
+    return {
+        "label": str(profile.get("label") or "BYOK").strip()[:80],
+        "base_url": base_url,
+        "model": model,
+        "api_key": api_key,
+    }
+
+
+def _activate(name: str) -> None:
+    global _BYOK, _ACTIVE_BYOK, MAIN_MODEL, FAST_MODEL, API_URL
+    if name not in _BYOK_PROFILES:
+        raise ValueError("The requested BYOK provider is not configured.")
+    _ACTIVE_BYOK = name
+    _BYOK = dict(_BYOK_PROFILES[name])
+    MAIN_MODEL = _BYOK["model"]
+    FAST_MODEL = MAIN_MODEL
+    API_URL = _BYOK["base_url"] + "/chat/completions"
+
+
+def configure_byok(provider: dict, profiles: dict | None = None,
+                   active: str | None = None) -> None:
+    global _BYOK_PROFILES
+    cleaned = {}
+    if isinstance(profiles, dict):
+        for name, profile in profiles.items():
+            slug = str(name).strip().lower()
+            if not slug or len(slug) > 60:
+                raise ValueError("BYOK provider profile name is invalid.")
+            cleaned[slug] = _clean_profile(profile)
+    if not cleaned:
+        cleaned["byok"] = _clean_profile(provider)
+    requested = str(active or "").strip().lower()
+    if requested not in cleaned:
+        active_profile = _clean_profile(provider)
+        match = next((key for key, value in cleaned.items()
+                      if value["base_url"] == active_profile["base_url"]
+                      and value["model"] == active_profile["model"]), None)
+        requested = match or next(iter(cleaned))
+        cleaned.setdefault(requested, active_profile)
+    _BYOK_PROFILES = cleaned
+    _activate(requested)
 
 
 def get_byok_config() -> dict:
+    return dict(_BYOK)
+
+
+def get_byok_profiles() -> dict:
+    return {name: dict(profile) for name, profile in _BYOK_PROFILES.items()}
+
+
+def get_active_byok_name() -> str:
+    return _ACTIVE_BYOK
+
+
+def set_active_byok(name: str) -> dict:
+    slug = str(name or "").strip().lower()
+    _activate(slug)
     return dict(_BYOK)
 
 

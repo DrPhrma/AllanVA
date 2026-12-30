@@ -25,6 +25,19 @@ class NexusByokTests(unittest.TestCase):
         self.assertEqual(cfgs["byok"]["api_key"], "test-key-not-real")
         self.assertEqual(router.get_active_provider(), ("byok", []))
 
+    def test_multiple_encrypted_byok_profiles_are_available_without_fallback(self):
+        profiles = {
+            "groq": {"label": "Groq", "base_url": "https://api.groq.com/openai/v1",
+                     "model": "groq-model", "api_key": "groq-test-key"},
+            "openai": {"label": "OpenAI", "base_url": "https://api.openai.com/v1",
+                       "model": "openai-model", "api_key": "openai-test-key"},
+        }
+        config.configure_byok(profiles["groq"], profiles, "groq")
+        self.assertEqual(set(router.provider_configs()), {"groq", "openai"})
+        self.assertEqual(router.get_active_provider(), ("groq", []))
+        config.set_active_byok("openai")
+        self.assertEqual(router.get_active_provider(), ("openai", []))
+
     def test_tool_registry_loads_nexus_capabilities(self):
         registry = ToolRegistry(approval_callback=lambda _: False)
         names = {item["function"]["name"] for item in registry.definitions}
