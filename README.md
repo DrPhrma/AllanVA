@@ -40,6 +40,10 @@ Configure your own OpenAI-compatible provider when prompted. API keys are hidden
 - `/plan TASK` generate a task plan
 - `/tools` list registered tools and permission levels
 - `/audit` show recent tool activity
+- `/workspace` show the dedicated workspace path
+- `/memory` list saved memory notes
+- `/remember TEXT` save a user-approved note
+- `/forget ID` delete a saved note
 - `/clear` clear local conversation history after confirmation
 - `/exit` quit
 
@@ -49,9 +53,13 @@ AllanVA creates a dedicated workspace at `~/allanva-workspace` by default. You c
 
 The AI can list folders and read UTF-8 text files only inside this workspace. Reads are limited to 64 KiB per file. It can propose creating or replacing a text file, but the terminal asks for approval for every write. Type `YES` to approve or anything else to decline. Declined writes do not create directories or change files. Paths outside the workspace, parent traversal and symbolic links are blocked.
 
+## User-managed memory
+
+Use `/remember TEXT` to save a note, `/memory` to review notes, and `/forget ID` to remove one. Notes are included as reference context in requests sent to your configured AI provider, so only save information you are comfortable sending to that provider. Conversation history and saved notes are separate; `/clear` clears conversation history but does not delete saved notes.
+
 ## Current capability status
 
-Implemented: BYOK chat, encrypted local credentials, SQLite conversation history, task planning, Tavily search, allow-listed function calling, local time and Termux diagnostics, workspace listing/reading, approval-gated workspace writing and tool audit log.
+Implemented: BYOK chat, encrypted local credentials, SQLite conversation history, user-managed persistent notes, task planning, Tavily search, allow-listed function calling, local time and Termux diagnostics, workspace listing/reading, approval-gated workspace writing and tool audit log.
 
 Not implemented yet: shell command execution, arbitrary device file access, voice, Android system control, scheduled automation and default-assistant integration. These remain planned and must have separate permission controls and tests.
 
