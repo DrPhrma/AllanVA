@@ -275,9 +275,10 @@ def main():
                 continue
             if line == "/setup":
                 p = getpass.getpass("Vault passphrase to save setup: ")
-                setup(vault, p)
-                if vault.get("provider"):
-                    nexus_config.configure_byok(vault["provider"])
+                if setup(vault, p):
+                    profiles = provider_profiles(vault)
+                    active = active_provider_name(vault, profiles)
+                    nexus_config.configure_byok(vault["provider"], profiles, active)
                     agent = Agent(vault["provider"], memory, approval_callback=approve_action)
                 continue
             if line == "/clear":
