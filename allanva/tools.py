@@ -4,6 +4,9 @@ from __future__ import annotations
 import json
 import os
 import platform
+import shutil
+import subprocess
+import sys
 from datetime import datetime
 from pathlib import Path
 from typing import Callable
@@ -11,6 +14,8 @@ from typing import Callable
 MAX_READ_BYTES = 64 * 1024
 MAX_WRITE_BYTES = 64 * 1024
 MAX_LIST_ITEMS = 200
+MAX_COMMAND_OUTPUT = 12 * 1024
+COMMAND_TIMEOUT_SECONDS = 30
 
 
 class ToolError(RuntimeError):
@@ -18,7 +23,7 @@ class ToolError(RuntimeError):
 
 
 class ToolRegistry:
-    """Allow-listed tools. File writes require an interactive approval callback."""
+    """Allow-listed tools. Writes and code execution require interactive approval."""
 
     def __init__(self, workspace: str | Path | None = None,
                  approval_callback: Callable[[str], bool] | None = None):
@@ -34,6 +39,7 @@ class ToolRegistry:
             "list_workspace": self._list_workspace,
             "read_workspace_file": self._read_workspace_file,
             "write_workspace_file": self._write_workspace_file,
+            "run_workspace_check": self._run_workspace_check,
         }
         self._definitions = [
             self._tool("get_local_time", "Get the device's current local date, time and UTC offset.", {}),
@@ -49,6 +55,12 @@ class ToolRegistry:
                 "content": {"type": "string"},
                 "overwrite": {"type": "boolean"}
             }, ["path", "content", "overwrite"]),
+            self._tool("run_workspace_check",
+                       "Run one fixed diagnostic or coding check inside the dedicated workspace. No arbitrary commands or arguments are accepted. Python compile and test operations require user approval.",
+                       {"operation": {"type": "string", "enum": [
+                           "python_version", "git_status", "git_diff_stat",
+                           "git_log", "python_compile", "python_tests"
+                       ]}}, ["operation"]),
         ]
 
     @staticmethod
@@ -73,6 +85,8 @@ class ToolRegistry:
             {"name": "list_workspace", "risk": "read_only", "approval": "not_required"},
             {"name": "read_workspace_file", "risk": "read_only", "approval": "not_required"},
             {"name": "write_workspace_file", "risk": "writes_user_file", "approval": "required_each_time"},
+            {"name": "run_workspace_check", "risk": "fixed_diagnostics_or_code_execution",
+             "approval": "required_for_compile_and_tests"},
         ]
 
     def execute(self, name: str, raw_arguments: str) -> dict:
@@ -89,6 +103,7 @@ class ToolRegistry:
             "get_local_time": set(), "get_termux_environment": set(),
             "list_workspace": {"path"}, "read_workspace_file": {"path"},
             "write_workspace_file": {"path", "content", "overwrite"},
+            "run_workspace_check": {"operation"},
         }[name]
         if set(arguments) != expected:
             raise ToolError("Tool arguments did not match the required schema.")
@@ -131,8 +146,9 @@ class ToolRegistry:
         target = self._safe_path(args["path"])
         if not target.exists() or not target.is_dir():
             raise ToolError("Workspace directory does not exist.")
+        entries = sorted(target.iterdir(), key=lambda p: p.name.lower())
         items = []
-        for item in sorted(target.iterdir(), key=lambda p: p.name.lower())[:MAX_LIST_ITEMS]:
+        for item in entries[:MAX_LIST_ITEMS]:
             if item.is_symlink():
                 kind = "symlink_blocked"
             elif item.is_dir():
@@ -143,7 +159,7 @@ class ToolRegistry:
                 kind = "other"
             items.append({"name": item.name, "type": kind})
         return {"path": str(target.relative_to(self.workspace)) or ".",
-                "items": items, "truncated": len(list(target.iterdir())) > MAX_LIST_ITEMS}
+                "items": items, "truncated": len(entries) > MAX_LIST_ITEMS}
 
     def _read_workspace_file(self, args: dict) -> dict:
         target = self._safe_path(args["path"])
@@ -189,3 +205,60 @@ class ToolRegistry:
             pass
         return {"approved": True, "path": str(target.relative_to(self.workspace)),
                 "bytes_written": len(encoded)}
+
+    def _run_workspace_check(self, args: dict) -> dict:
+        operation = args["operation"]
+        commands = {
+            "python_version": [sys.executable, "--version"],
+            "git_status": ["git", "status", "--short", "--branch"],
+            "git_diff_stat": ["git", "diff", "--stat"],
+            "git_log": ["git", "log", "-5", "--oneline"],
+            "python_compile": [sys.executable, "-m", "compileall", "-q", "."],
+            "python_tests": [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-v"],
+        }
+        if operation not in commands:
+            raise ToolError("That workspace check is not allow-listed.")
+        if operation in {"python_compile", "python_tests"}:
+            if self.approval_callback is None:
+                raise ToolError("Code execution is disabled because no interactive approval handler is configured.")
+            if not self.approval_callback(f"Run approved workspace operation: {operation}"):
+                return {"approved": False, "operation": operation,
+                        "message": "User declined. Nothing was executed."}
+
+        command = list(commands[operation])
+        if command[0] == "git":
+            git = shutil.which("git")
+            if not git:
+                raise ToolError("Git is not installed or not available on PATH.")
+            command[0] = git
+
+        safe_env = {}
+        for key in ("PATH", "HOME", "PREFIX", "TMPDIR", "LANG", "LC_ALL"):
+            if key in os.environ:
+                safe_env[key] = os.environ[key]
+        safe_env["PYTHONNOUSERSITE"] = "1"
+        try:
+            completed = subprocess.run(
+                command, cwd=self.workspace, env=safe_env, shell=False,
+                capture_output=True, text=True, timeout=COMMAND_TIMEOUT_SECONDS,
+                check=False,
+            )
+            stdout = (completed.stdout or "")[-MAX_COMMAND_OUTPUT:]
+            stderr = (completed.stderr or "")[-MAX_COMMAND_OUTPUT:]
+            return {"approved": True, "operation": operation,
+                    "returncode": completed.returncode,
+                    "stdout": stdout, "stderr": stderr,
+                    "timed_out": False}
+        except subprocess.TimeoutExpired as exc:
+            stdout = exc.stdout or ""
+            stderr = exc.stderr or ""
+            if isinstance(stdout, bytes):
+                stdout = stdout.decode("utf-8", errors="replace")
+            if isinstance(stderr, bytes):
+                stderr = stderr.decode("utf-8", errors="replace")
+            return {"approved": True, "operation": operation, "returncode": None,
+                    "stdout": str(stdout)[-MAX_COMMAND_OUTPUT:],
+                    "stderr": str(stderr)[-MAX_COMMAND_OUTPUT:],
+                    "timed_out": True}
+        except OSError as exc:
+            raise ToolError(f"Could not run the approved workspace check: {exc.__class__.__name__}") from exc
