@@ -27,7 +27,7 @@ This is the full capability baseline adapted from the earlier NEXUS specificatio
 - Phase 2: model function calling, allow-listed tool registry, read-only tools and tool audit log. Implemented.
 - Phase 3 foundation: dedicated workspace, scoped listing/reading, approval-gated text writes and path/symlink boundary checks. Implemented.
 - User-controlled memory notes with list/add/delete commands and reference-only prompt injection. Implemented.
-- Phase 3 remaining: controlled terminal runner, coding workflow tools, Git integration and richer file metadata.
+- Phase 3 coding foundation: fixed workspace checks for Python version, Git status/diff/log, compile and unit tests. Compilation and tests require per-run approval. No arbitrary shell or user-supplied command arguments.
 - Phase 4: voice in Termux, optional Android bridge, consented app/device actions.
 - Phase 5: automation, background worker, security watcher, reliability and expanded tests.
 - Phase 6: only after Termux is stable, Android companion and default-assistant integration.
