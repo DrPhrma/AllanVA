@@ -1,7 +1,10 @@
 """NEXUS compatibility configuration backed by AllanVA's encrypted BYOK vault.
 
-No plaintext credential file or developer-owned key is used.
+No plaintext credential file or developer-owned key is used. ENV_FILE is retained only for legacy non-secret preferences such as VISION_MODEL.
 """
+import os
+
+ENV_FILE = os.path.expanduser("~/.nexus/.env")
 _BYOK = {}
 MAIN_MODEL = ""
 FAST_MODEL = ""
