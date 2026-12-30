@@ -114,11 +114,11 @@ def _check_network(check_net: bool = False) -> dict:
     return {"checked": True, "endpoints": results}
 
 
-def run_diagnostics(check_network: bool = False) -> dict:
+def run_diagnostics(check_network: bool = False, check_credentials: bool = True) -> dict:
     bins = _check_binaries()
     mods = _check_python_modules()
     storage = _check_storage_and_db()
-    keys = _read_env_keys()
+    keys = _read_env_keys() if check_credentials else {}
     net = _check_network(check_network)
 
     missing_mods = [k for k, v in mods.items() if not v]
@@ -128,7 +128,7 @@ def run_diagnostics(check_network: bool = False) -> dict:
     suggestions = []
     if not storage["shared_storage_linked"]:
         suggestions.append("Run termux-setup-storage and grant storage permission.")
-    if not configured_keys:
+    if check_credentials and not configured_keys:
         suggestions.append("Configure your own provider key with AllanVA /setup. The key is stored in the encrypted AllanVA vault.")
     if missing_mods:
         suggestions.append("Check import errors on missing modules: " + ", ".join(missing_mods))

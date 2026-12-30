@@ -32,6 +32,7 @@ class NexusByokTests(unittest.TestCase):
         self.assertIn("read_pdf", names)
         self.assertIn("run_shell", names)
         self.assertIn("manage_git", names)
+        self.assertIn("manage_diagnostics_schedule", names)
 
     def test_shell_execution_is_blocked_when_declined(self):
         seen = []
@@ -68,6 +69,15 @@ class NexusByokTests(unittest.TestCase):
         with self.assertRaisesRegex(Exception, "must be string"):
             registry.execute("run_shell", json.dumps({"command": 123}))
         self.assertEqual(seen, [])
+
+    def test_background_schedule_requires_approval(self):
+        seen = []
+        registry = ToolRegistry(approval_callback=lambda action: seen.append(action) or False)
+        result = registry.execute("manage_diagnostics_schedule", json.dumps({
+            "action": "schedule", "interval_minutes": 60, "persisted": False
+        }))
+        self.assertTrue(result["cancelled"])
+        self.assertEqual(len(seen), 1)
 
 
 if __name__ == "__main__":

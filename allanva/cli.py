@@ -72,13 +72,104 @@ def main():
             if line == "/exit":
                 break
             if line == "/help":
-                print("/setup  change provider or keys\n/search QUERY  search the web with Tavily\n/plan TASK  generate a task plan\n/tools  list available AI tools and permission levels\n/check OPERATION  run a fixed workspace check (python_version, git_status, git_diff_stat, git_log, python_compile, python_tests)\n/audit  show recent tool execution events\n/workspace  show scoped workspace\n/memory  list saved notes\n/remember TEXT  save a memory note\n/forget ID  delete a memory note\n/clear  clear local conversation history\n/exit  quit")
+                print("/setup  change BYOK provider or keys\n/provider  show configured BYOK provider without key\n/status  show runtime and registered capability status\n/doctor  run local diagnostics\n/brief  show device and project briefing\n/search QUERY  search the web with Tavily\n/plan TASK  generate a task plan\n/tools  list available AI tools and permission levels\n/check OPERATION  run a fixed workspace check (python_version, git_status, git_diff_stat, git_log, python_compile, python_tests)\n/audit  show recent tool execution events\n/workspace  show scoped workspace\n/memory  list saved notes\n/remember TEXT  save a memory note\n/forget ID  delete a memory note\n/clear  clear local conversation history\n/exit  quit")
                 continue
             if line == "/tools":
                 if agent.tools._nexus_load_error:
                     print("NEXUS tools unavailable: " + agent.tools._nexus_load_error)
                 for item in agent.tools.descriptions:
                     print(f"{item['name']} | risk={item['risk']} | approval={item['approval']}")
+                continue
+            if line == "/provider":
+                p = vault.get("provider", {})
+                print(f"Provider: {p.get('label', 'configured')} | Model: {p.get('model', 'unknown')} | Endpoint: {p.get('base_url', 'unknown')} | API key: configured in encrypted vault (hidden)")
+                continue
+            if line == "/status":
+                try:
+                    from nexus import tools as nexus_tools
+                    import os
+                    print(f"AllanVA 0.6.0 | BYOK active | NEXUS tools: {len(nexus_tools.TOOLS)} | AllanVA tools: {len(agent.tools._handlers)}")
+                    print(f"Termux prefix: {os.environ.get('PREFIX', 'not detected')}")
+                    print(f"Workspace: {agent.tools.workspace}")
+                    print(f"NEXUS registry: {'available' if not agent.tools._nexus_load_error else agent.tools._nexus_load_error}")
+                except Exception as exc:
+                    print(f"Status error: {exc}")
+                continue
+            if line == "/doctor":
+                try:
+                    from nexus.doctor import run_diagnostics
+                    print(json.dumps(run_diagnostics(), indent=2, ensure_ascii=False))
+                except Exception as exc:
+                    print(f"Diagnostics error: {exc}")
+                continue
+            if line == "/brief":
+                try:
+                    from nexus.briefing import get_briefing
+                    print(json.dumps(get_briefing(), indent=2, ensure_ascii=False))
+                except Exception as exc:
+                    print(f"Briefing error: {exc}")
+                continue
+            if line == "/rescan":
+                try:
+                    from nexus.indexer import scan
+                    scan()
+                    print("Phone file index rescan completed.")
+                except Exception as exc:
+                    print(f"Rescan error: {exc}")
+                continue
+            if line == "/voice":
+                try:
+                    from nexus.voice import listen_once
+                    print("Listening via Termux:API...")
+                    result = listen_once()
+                    if not result.get("ok"):
+                        print(json.dumps(result, indent=2, ensure_ascii=False))
+                    else:
+                        transcript = result.get("transcript", "")
+                        print("Transcript: " + transcript)
+                        if transcript:
+                            print("\\nAllanVA > " + agent.ask(transcript))
+                except Exception as exc:
+                    print(f"Voice error: {exc}")
+                continue
+            if line.startswith("/say "):
+                try:
+                    from nexus.termux_api import speak
+                    print(json.dumps(speak(line[5:].strip()), indent=2, ensure_ascii=False))
+                except Exception as exc:
+                    print(f"Speech error: {exc}")
+                continue
+            if line == "/routines":
+                try:
+                    from nexus.automations import list_routines
+                    print(json.dumps(list_routines(), indent=2, ensure_ascii=False))
+                except Exception as exc:
+                    print(f"Routine error: {exc}")
+                continue
+            if line == "/sessions":
+                try:
+                    from nexus.memory import list_sessions
+                    print(json.dumps(list_sessions(limit=15), indent=2, ensure_ascii=False))
+                except Exception as exc:
+                    print(f"Session error: {exc}")
+                continue
+            if line == "/schedule" or line.startswith("/schedule "):
+                try:
+                    from nexus.scheduler import manage_schedule
+                    parts = line.split()
+                    action = parts[1].lower() if len(parts) > 1 else "status"
+                    if action == "diagnostics":
+                        if len(parts) != 3:
+                            print("Usage: /schedule diagnostics MINUTES (minimum 15)")
+                        else:
+                            result = manage_schedule({"action": "schedule", "interval_minutes": int(parts[2]), "persisted": False})
+                            print(json.dumps(result, indent=2, ensure_ascii=False))
+                    elif action in {"status", "logs", "cancel"}:
+                        print(json.dumps(manage_schedule({"action": action}), indent=2, ensure_ascii=False))
+                    else:
+                        print("Usage: /schedule status | logs | cancel | diagnostics MINUTES")
+                except Exception as exc:
+                    print(f"Schedule error: {exc}")
                 continue
             if line == "/memory":
                 notes = memory.saved_notes()

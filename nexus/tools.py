@@ -329,3 +329,11 @@ try:
     TOOLS.update(_nexus_app_control.TOOLS)
 except Exception as _app_control_error:
     print("App control registration failed:", _app_control_error)
+
+# ALLANVA_TERMUX_SCHEDULER
+try:
+    from nexus import scheduler as _nexus_scheduler
+    SCHEMAS.extend(_nexus_scheduler.SCHEMAS)
+    TOOLS.update(_nexus_scheduler.TOOLS)
+except Exception as _scheduler_error:
+    print("Termux scheduler registration failed:", _scheduler_error)

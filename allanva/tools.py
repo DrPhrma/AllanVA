@@ -183,9 +183,16 @@ class ToolRegistry:
                 "install_apk", "download_apk", "download_file", "find_pdfs",
                 "pdf_to_text", "open_file", "open_pdf", "send_notification",
                 "speak_text", "speak_aloud", "listen_speech", "manage_routine",
-                "clipboard", "manage_git",
+                "clipboard", "manage_git", "manage_diagnostics_schedule",
             }
-            if name in approval_tools:
+            requires_approval = name in approval_tools
+            if name == "manage_routine" and arguments.get("action") == "list":
+                requires_approval = False
+            if name == "manage_diagnostics_schedule" and arguments.get("action") not in {"schedule", "cancel"}:
+                requires_approval = False
+            if name == "clipboard" and arguments.get("action") == "get":
+                requires_approval = False
+            if requires_approval:
                 if self.approval_callback is None:
                     raise ToolError(f"{name} is disabled because interactive approval is unavailable.")
                 preview = json.dumps(arguments, ensure_ascii=False)[:1200]
