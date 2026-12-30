@@ -47,8 +47,19 @@ def save_vault(data: dict, passphrase: str | None = None) -> None:
     # The active session passphrase is intentionally not cached globally.
     if passphrase is None:
         passphrase = getpass("Vault passphrase to save changes: ")
+    if not isinstance(data, dict):
+        raise ValueError("Vault data must be an object.")
+    if not SALT_FILE.exists() or not VAULT.exists():
+        raise RuntimeError("Vault files are missing. Refusing to create or replace credentials.")
     salt = SALT_FILE.read_bytes()
-    encrypted = Fernet(_derive(passphrase, salt)).encrypt(json.dumps(data).encode("utf-8"))
+    cipher = Fernet(_derive(passphrase, salt))
+    # Verify the existing vault before replacing it. A typo must never lock
+    # the user out by silently encrypting their data with a new passphrase.
+    try:
+        cipher.decrypt(VAULT.read_bytes())
+    except InvalidToken as exc:
+        raise RuntimeError("Incorrect vault passphrase. Existing credentials were not changed.") from exc
+    encrypted = cipher.encrypt(json.dumps(data).encode("utf-8"))
     tmp = VAULT.with_suffix(".tmp")
     tmp.write_bytes(encrypted)
     os.chmod(tmp, 0o600)
