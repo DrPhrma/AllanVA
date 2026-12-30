@@ -13,7 +13,7 @@ The first milestone is a reliable Python assistant in Termux. Android UI and Goo
 - Conversation history and tool audit events are stored locally in SQLite.
 - No cloud account or AllanVA backend is required.
 - Tools are allow-listed. Workspace reads are read-only; every workspace write requires an interactive terminal approval.
-- AllanVA has no shell-execution tool in this release.
+- AllanVA has no arbitrary shell-execution tool. A fixed workspace-check tool supports Python version, local Git status/diff/log, compilation and unit tests. Compilation and tests require a separate approval each time.
 
 ## Termux installation
 
@@ -39,6 +39,7 @@ Configure your own OpenAI-compatible provider when prompted. API keys are hidden
 - `/search QUERY` search via Tavily
 - `/plan TASK` generate a task plan
 - `/tools` list registered tools and permission levels
+- `/check OPERATION` run a fixed workspace check: `python_version`, `git_status`, `git_diff_stat`, `git_log`, `python_compile` or `python_tests`
 - `/audit` show recent tool activity
 - `/workspace` show the dedicated workspace path
 - `/memory` list saved memory notes
@@ -61,7 +62,7 @@ Use `/remember TEXT` to save a note, `/memory` to review notes, and `/forget ID`
 
 Implemented: BYOK chat, encrypted local credentials, SQLite conversation history, user-managed persistent notes, task planning, Tavily search, allow-listed function calling, local time and Termux diagnostics, workspace listing/reading, approval-gated workspace writing and tool audit log.
 
-Not implemented yet: shell command execution, arbitrary device file access, voice, Android system control, scheduled automation and default-assistant integration. These remain planned and must have separate permission controls and tests.
+Not implemented yet: arbitrary shell command execution, arbitrary device file access, voice, Android system control, scheduled automation and default-assistant integration. These remain planned and must have separate permission controls and tests.
 
 ## Security
 
