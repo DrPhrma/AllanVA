@@ -117,7 +117,7 @@ def main():
             if line == "/exit":
                 break
             if line == "/help":
-                print("/setup  change BYOK provider or keys\n/provider  list saved BYOK profiles\n/provider switch LABEL  switch active encrypted profile\n/status  show runtime and registered capability status\n/doctor  run local diagnostics\n/brief  show device and project briefing\n/search QUERY  search the web with Tavily\n/plan TASK  generate a task plan\n/tools  list available AI tools and permission levels\n/check OPERATION  run a fixed workspace check (python_version, git_status, git_diff_stat, git_log, python_compile, python_tests)\n/audit  show recent tool execution events\n/workspace  show scoped workspace\n/memory  list saved notes\n/remember TEXT  save a memory note\n/forget ID  delete a memory note\n/clear  clear local conversation history\n/exit  quit")
+                print("/setup  change BYOK provider or keys\n/provider  list saved BYOK profiles\n/provider switch LABEL  switch active encrypted profile\n/status  show runtime and registered capability status\n/doctor  run local diagnostics\n/security  scan AllanVA source and vault permissions for security issues\n/brief  show device and project briefing\n/search QUERY  search the web with Tavily\n/plan TASK  generate a task plan\n/tools  list available AI tools and permission levels\n/check OPERATION  run a fixed workspace check (python_version, git_status, git_diff_stat, git_log, python_compile, python_tests)\n/audit  show recent tool execution events\n/workspace  show scoped workspace\n/memory  list saved notes\n/remember TEXT  save a memory note\n/forget ID  delete a memory note\n/clear  clear local conversation history\n/exit  quit")
                 continue
             if line == "/tools":
                 if agent.tools._nexus_load_error:
@@ -171,6 +171,13 @@ def main():
                     print(json.dumps(run_diagnostics(), indent=2, ensure_ascii=False))
                 except Exception as exc:
                     print(f"Diagnostics error: {exc}")
+                continue
+            if line == "/security":
+                try:
+                    from nexus.security_scan import scan_repository
+                    print(json.dumps(scan_repository(), indent=2, ensure_ascii=False))
+                except Exception as exc:
+                    print(f"Security scan error: {exc}")
                 continue
             if line == "/brief":
                 try:

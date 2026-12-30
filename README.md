@@ -49,6 +49,7 @@ A registered tool does not prove that the underlying package, companion app, And
 - `/provider switch LABEL` switch the active encrypted profile
 - `/status` show runtime and capability registration status
 - `/doctor` run local diagnostics
+- `/security` scan AllanVA source files for likely hardcoded credentials and check local vault permissions
 - `/brief` show a device and project briefing
 - `/search QUERY` search the web with Tavily
 - `/plan TASK` generate a task plan
@@ -86,7 +87,7 @@ The NEXUS provider adapter reads the decrypted provider configuration passed by 
 
 The AllanVA vault supports multiple user-owned OpenAI-compatible HTTPS provider profiles. Each profile is encrypted in the same local vault. Use `/setup` to add or update a profile, `/provider` to list saved profiles, and `/provider switch LABEL` to activate one. Provider failover is deliberately disabled so prompts are never silently sent to a different configured service.
 
-No provider key is copied into source files, tool audit events, Git history or memory. Use `/setup` to change provider configuration. Never paste your API key into chat or terminal commands.
+No provider key is copied into source files, tool audit events, Git history or saved memory. Chat-history persistence redacts common token formats, and saved memory rejects likely credentials. `/security` performs a read-only scan of the AllanVA repository and local vault permissions. Use `/setup` to change provider configuration. Never paste your API key into chat or terminal commands.
 
 ## Optional Termux and Android prerequisites
 

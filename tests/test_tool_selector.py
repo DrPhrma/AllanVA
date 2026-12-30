@@ -26,6 +26,10 @@ class ToolSelectorIntegrationTests(unittest.TestCase):
         selected = {item["function"]["name"] for item in select_schemas("show my workspace files", self.schemas)}
         self.assertIn("list_workspace", selected)
 
+    def test_selects_security_scan(self):
+        selected = {item["function"]["name"] for item in select_schemas("scan repository for leaked keys", self.schemas)}
+        self.assertIn("run_security_scan", selected)
+
 
 if __name__ == "__main__":
     unittest.main()

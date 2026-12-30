@@ -86,6 +86,11 @@ INTENTS = {
          "speak aloud", "read aloud", "text to speech"),
         {"listen_speech", "speak_aloud", "speak_text"},
     ),
+    "security": (
+        ("security scan", "scan for secrets", "check for leaked keys",
+         "check repository security", "secret scan", "vault permissions"),
+        {"run_security_scan"},
+    ),
 }
 
 NON_APP_TARGETS = {

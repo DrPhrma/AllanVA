@@ -35,14 +35,14 @@ The current priority is to complete the Termux runtime before beginning Android 
 - Routine lifecycle: save, list, run, disable and delete; deleting a routine preserves its execution history.
 - Background automation: Termux JobScheduler integration for fixed read-only diagnostics only. Arbitrary shell/Python routines are not scheduled unattended.
 - Termux setup helper: installs core Python dependencies and optional local binaries through Termux packages.
-- Security watcher: GitHub workflow ported; its repository-side execution is separate from a phone-resident watcher.
+- Security watcher: GitHub workflow ported; local `/security` scan checks repository text files for common credential formats and verifies AllanVA vault permissions. It reports file/line only and never prints matched values.
 - Unit and compile checks: run in GitHub Actions after commits.
 
 ## Remaining Termux completion work
 
 1. Review and harden every NEXUS tool's argument validation, permission classification and audit handling.
 2. Expand automation lifecycle with routine editing, stronger cancellation and clearer execution history. Fixed diagnostics scheduling is implemented; arbitrary scripts remain approval-only and are not run unattended.
-3. Complete local security watcher and recovery workflow without exposing secrets or scanning private data outside explicit scope.
+3. Expand the local security scan with safe recovery guidance and additional secret formats, while keeping its scope restricted to the AllanVA repository and credential permissions.
 4. Add optional per-profile model validation and usage controls. Multi-provider encrypted BYOK storage and explicit switching are implemented.
 5. Improve reliability: bounded retries, cancellation, timeout handling, tool-result limits and graceful provider errors.
 6. Add focused tests for each integration and security boundary.

@@ -46,6 +46,7 @@ class NexusByokTests(unittest.TestCase):
         self.assertIn("run_shell", names)
         self.assertIn("manage_git", names)
         self.assertIn("manage_diagnostics_schedule", names)
+        self.assertIn("run_security_scan", names)
 
     def test_shell_execution_is_blocked_when_declined(self):
         seen = []

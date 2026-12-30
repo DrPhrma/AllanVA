@@ -106,7 +106,10 @@ class ToolRegistry:
         }
         for schema in self._nexus_definitions:
             name = schema.get("function", {}).get("name", "unknown")
-            if name in internal_gate:
+            if name == "run_security_scan":
+                base.append({"name": name, "risk": "read_only_security_audit",
+                             "approval": "not_required"})
+            elif name in internal_gate:
                 base.append({"name": name, "risk": "user_data_change",
                              "approval": "NEXUS_on_screen_confirmation"})
             elif name == "manage_diagnostics_schedule":

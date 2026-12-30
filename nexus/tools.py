@@ -337,3 +337,11 @@ try:
     TOOLS.update(_nexus_scheduler.TOOLS)
 except Exception as _scheduler_error:
     print("Termux scheduler registration failed:", _scheduler_error)
+
+# ALLANVA_READ_ONLY_SECURITY_SCAN
+try:
+    from nexus import security_scan as _nexus_security_scan
+    SCHEMAS.extend(_nexus_security_scan.SCHEMAS)
+    TOOLS.update(_nexus_security_scan.TOOLS)
+except Exception as _security_scan_error:
+    print("Security scan registration failed:", _security_scan_error)

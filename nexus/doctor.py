@@ -63,6 +63,7 @@ def _check_python_modules() -> dict[str, bool]:
         "nexus.scheduler",
         "nexus.scheduled_diagnostics",
         "nexus.tool_selector",
+        "nexus.security_scan",
     ]
     res = {}
     for m in mods:
