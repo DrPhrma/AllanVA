@@ -51,8 +51,8 @@ def main():
         return 1
     memory = Memory()
     agent = Agent(vault["provider"], memory, approval_callback=approve_workspace_write)
-    print("\nAllanVA 0.3.0 | Termux runtime | BYOK")
-    print("Commands: /help /setup /search QUERY /plan TASK /tools /audit /workspace /memory /remember TEXT /forget ID /clear /exit")
+    print("\nAllanVA 0.4.0 | Termux runtime | BYOK")
+    print("Commands: /help /setup /search QUERY /plan TASK /tools /audit /workspace /check OPERATION /memory /remember TEXT /forget ID /clear /exit")
     try:
         while True:
             try:
@@ -65,7 +65,7 @@ def main():
             if line == "/exit":
                 break
             if line == "/help":
-                print("/setup  change provider or keys\n/search QUERY  search the web with Tavily\n/plan TASK  generate a task plan\n/tools  list available AI tools and permission levels\n/audit  show recent tool execution events\n/workspace  show scoped workspace\n/memory  list saved notes\n/remember TEXT  save a memory note\n/forget ID  delete a memory note\n/clear  clear local conversation history\n/exit  quit")
+                print("/setup  change provider or keys\n/search QUERY  search the web with Tavily\n/plan TASK  generate a task plan\n/tools  list available AI tools and permission levels\n/check OPERATION  run a fixed workspace check (python_version, git_status, git_diff_stat, git_log, python_compile, python_tests)\n/audit  show recent tool execution events\n/workspace  show scoped workspace\n/memory  list saved notes\n/remember TEXT  save a memory note\n/forget ID  delete a memory note\n/clear  clear local conversation history\n/exit  quit")
                 continue
             if line == "/tools":
                 for item in agent.tools.descriptions:
