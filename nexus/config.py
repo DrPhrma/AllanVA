@@ -1,16 +1,31 @@
-import os
+"""NEXUS compatibility configuration backed by AllanVA's encrypted BYOK vault.
 
-ENV_FILE = os.path.expanduser("~/.nexus/.env")
-MAIN_MODEL = "openai/gpt-oss-120b"
-FAST_MODEL = "openai/gpt-oss-20b"
-API_URL = "https://api.groq.com/openai/v1/chat/completions"
+No plaintext credential file or developer-owned key is used.
+"""
+_BYOK = {}
+MAIN_MODEL = ""
+FAST_MODEL = ""
+API_URL = ""
 
 
-def get_key():
-    try:
-        for line in open(ENV_FILE):
-            if line.startswith("GROQ_API_KEY="):
-                return line.split("=", 1)[1].strip()
-    except OSError:
-        pass
-    return ""
+def configure_byok(provider: dict) -> None:
+    global _BYOK, MAIN_MODEL, FAST_MODEL, API_URL
+    if not isinstance(provider, dict):
+        raise ValueError("AllanVA provider configuration is invalid.")
+    base_url = str(provider.get("base_url") or "").strip().rstrip("/")
+    model = str(provider.get("model") or "").strip()
+    api_key = str(provider.get("api_key") or "").strip()
+    if not base_url.startswith("https://") or not model or not api_key:
+        raise ValueError("AllanVA BYOK provider configuration is incomplete.")
+    _BYOK = {"base_url": base_url, "model": model, "api_key": api_key}
+    MAIN_MODEL = model
+    FAST_MODEL = model
+    API_URL = base_url + "/chat/completions"
+
+
+def get_byok_config() -> dict:
+    return dict(_BYOK)
+
+
+def get_key() -> str:
+    return str(_BYOK.get("api_key") or "")

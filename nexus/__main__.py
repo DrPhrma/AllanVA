@@ -1,4 +1,5 @@
-from nexus.cli import main
+"""NEXUS compatibility entry point. AllanVA owns runtime and BYOK configuration."""
+from allanva.cli import main
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

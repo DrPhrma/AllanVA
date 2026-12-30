@@ -4,6 +4,11 @@ import json
 from .provider import OpenAICompatible
 from .tools import ToolRegistry
 
+try:
+    from nexus.cli import SYSTEM as NEXUS_SYSTEM
+except Exception:
+    NEXUS_SYSTEM = ""
+
 SYSTEM = """You are AllanVA, a capable, honest personal AI assistant running locally in Termux.
 You are BYOK: use only the provider credentials configured by the user. Never claim a tool ran
 unless it actually ran. Be clear about uncertainty and Android/Termux limitations.
@@ -29,7 +34,7 @@ class Agent:
             [{"id": note_id, "note": note} for note_id, note, _created in notes],
             ensure_ascii=False,
         )
-        messages = [{"role": "system", "content": SYSTEM + note_context}] + self.memory.recent(16)
+        messages = [{"role": "system", "content": SYSTEM + "\n\nNEXUS capability guidance:\n" + NEXUS_SYSTEM + note_context}] + self.memory.recent(16)
         for _ in range(4):
             message = self.client.complete_message(messages, tools=self.tools.definitions)
             calls = message.get("tool_calls") or []

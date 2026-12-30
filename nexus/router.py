@@ -5,7 +5,7 @@ import os
 import time
 import urllib.request
 import urllib.error
-from nexus import memory
+from nexus import memory, config
 
 HOME = os.path.expanduser("~")
 ENV_FILE = os.path.join(HOME, ".nexus", ".env")
@@ -41,23 +41,27 @@ def _load_env() -> dict[str, str]:
 
 
 def provider_configs() -> dict[str, dict]:
-    env = _load_env()
-    cfgs = {}
-    for name, base in DEFAULT_PROVIDERS.items():
-        cfg = dict(base)
-        up = name.upper()
-        cfg["base_url"] = (env.get(f"{up}_BASE_URL") or (env.get("LOCAL_AI_URL") if name == "local" else "") or cfg["base_url"]).rstrip("/")
-        cfg["model"] = (env.get(f"{up}_MODEL") or (env.get("LOCAL_AI_MODEL") if name == "local" else "") or cfg["model"]).strip()
-        key = env.get(cfg["env_key"], "").strip()
-        cfg["has_key"] = bool(key)
-        cfg["api_key"] = key
-        cfg["configured"] = bool(key) or (not cfg["requires_key"])
-        cfgs[name] = cfg
-    return cfgs
+    # AllanVA injects its decrypted, user-owned BYOK credentials in memory.
+    # Never read or write the legacy ~/.nexus/.env credential file.
+    byok = config.get_byok_config()
+    if byok:
+        return {"byok": {
+            "kind": "openai_compat",
+            "base_url": byok["base_url"],
+            "env_key": "ALLANVA_ENCRYPTED_VAULT",
+            "model": byok["model"],
+            "requires_key": True,
+            "has_key": bool(byok["api_key"]),
+            "api_key": byok["api_key"],
+            "configured": bool(byok["api_key"]),
+        }}
+    return {}
 
 
 def get_active_provider() -> tuple[str, list[str]]:
     cfgs = provider_configs()
+    if "byok" in cfgs:
+        return "byok", []
     order = ["groq", "gemini", "openai", "claude", "local"]
     active = None
     if os.path.isfile(ACTIVE_FILE):
@@ -79,6 +83,12 @@ def get_active_provider() -> tuple[str, list[str]]:
 def set_active_provider(provider_name: str, model: str | None = None, fallback_order: list[str] | None = None) -> dict:
     p = (provider_name or "").strip().lower()
     cfgs = provider_configs()
+    if "byok" in cfgs:
+        if p != "byok":
+            raise RouterError("Provider credentials are managed by AllanVA. Use /setup to change them.")
+        if model and model.strip() != cfgs["byok"]["model"]:
+            raise RouterError("Model changes are managed by AllanVA. Use /setup.")
+        return {"active_provider": "byok", "model": cfgs["byok"]["model"], "fallback_chain": []}
     if p not in cfgs:
         raise RouterError(f"Unknown provider '{p}'. Choose from: {', '.join(cfgs)}")
     data = {}
@@ -585,7 +595,7 @@ def _schema(name: str, desc: str, props: dict, req: tuple = ()) -> dict:
 
 
 SCHEMAS = [
-    _schema("switch_provider", "Switch active AI provider (groq, gemini, openai, claude, local) and optional model.", {"provider": {"type": "string", "enum": list(DEFAULT_PROVIDERS.keys())}, "model": {"type": "string"}, "fallback_order": {"type": "array", "items": {"type": "string"}}}, ("provider",)),
+    _schema("switch_provider", "Switch active AI provider (groq, gemini, openai, claude, local) and optional model.", {"provider": {"type": "string", "enum": ["byok"]}, "model": {"type": "string"}, "fallback_order": {"type": "array", "items": {"type": "string"}}}, ("provider",)),
     _schema("provider_status", "Show configured AI providers (no API keys), fallback chain, and SQLite usage stats.", {"limit_recent": {"type": "integer"}}),
 ]
 TOOLS = {

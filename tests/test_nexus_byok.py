@@ -1,0 +1,45 @@
+import json
+import unittest
+
+from nexus import config, router
+from allanva.tools import ToolRegistry
+
+
+class NexusByokTests(unittest.TestCase):
+    def setUp(self):
+        self.old = config.get_byok_config()
+
+    def tearDown(self):
+        config._BYOK = self.old
+        if self.old:
+            config.configure_byok(self.old)
+
+    def test_router_uses_only_allanva_byok(self):
+        config.configure_byok({
+            "base_url": "https://api.groq.com/openai/v1",
+            "model": "example-model",
+            "api_key": "test-key-not-real",
+        })
+        cfgs = router.provider_configs()
+        self.assertEqual(list(cfgs), ["byok"])
+        self.assertEqual(cfgs["byok"]["api_key"], "test-key-not-real")
+        self.assertEqual(router.get_active_provider(), ("byok", []))
+
+    def test_tool_registry_loads_nexus_capabilities(self):
+        registry = ToolRegistry(approval_callback=lambda _: False)
+        names = {item["function"]["name"] for item in registry.definitions}
+        self.assertIn("search_files", names)
+        self.assertIn("read_pdf", names)
+        self.assertIn("run_shell", names)
+        self.assertIn("manage_git", names)
+
+    def test_shell_execution_is_blocked_when_declined(self):
+        seen = []
+        registry = ToolRegistry(approval_callback=lambda action: seen.append(action) or False)
+        result = registry.execute("run_shell", json.dumps({"command": "echo not-run"}))
+        self.assertTrue(result["cancelled"])
+        self.assertEqual(len(seen), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -62,6 +62,17 @@ class ToolRegistry:
                            "git_log", "python_compile", "python_tests"
                        ]}}, ["operation"]),
         ]
+        # NEXUS's full capability registry is loaded as an additional tool
+        # provider. AllanVA remains the entry point and credential owner.
+        try:
+            from nexus import tools as nexus_tools
+            self._nexus_tools = nexus_tools
+            self._nexus_definitions = list(nexus_tools.SCHEMAS)
+            self._nexus_load_error = None
+        except Exception as exc:
+            self._nexus_tools = None
+            self._nexus_definitions = []
+            self._nexus_load_error = f"{type(exc).__name__}: {exc}"
 
     @staticmethod
     def _tool(name: str, description: str, properties: dict,
@@ -75,11 +86,11 @@ class ToolRegistry:
 
     @property
     def definitions(self) -> list[dict]:
-        return self._definitions
+        return self._definitions + self._nexus_definitions
 
     @property
     def descriptions(self) -> list[dict]:
-        return [
+        base = [
             {"name": "get_local_time", "risk": "read_only", "approval": "not_required"},
             {"name": "get_termux_environment", "risk": "read_only", "approval": "not_required"},
             {"name": "list_workspace", "risk": "read_only", "approval": "not_required"},
@@ -88,11 +99,51 @@ class ToolRegistry:
             {"name": "run_workspace_check", "risk": "fixed_diagnostics_or_code_execution",
              "approval": "required_for_compile_and_tests"},
         ]
+        internal_gate = {
+            "write_text_file", "move_paths", "delete_paths", "copy_paths",
+            "make_folder", "undo_file_action", "archive_files", "batch_rename",
+            "organize_folder", "share_file", "trash_bin",
+        }
+        for schema in self._nexus_definitions:
+            name = schema.get("function", {}).get("name", "unknown")
+            if name in internal_gate:
+                base.append({"name": name, "risk": "user_data_change",
+                             "approval": "NEXUS_on_screen_confirmation"})
+            elif name in {"run_shell", "run_python", "launch_app", "android_action",
+                          "install_apk", "download_apk", "send_notification",
+                          "speak_text", "manage_routine", "clipboard", "manage_git"}:
+                base.append({"name": name, "risk": "code_device_or_external_action",
+                             "approval": "required_each_time"})
+            else:
+                base.append({"name": name, "risk": "NEXUS_tool",
+                             "approval": "tool_policy"})
+        return base
 
     def execute(self, name: str, raw_arguments: str) -> dict:
         handler = self._handlers.get(name)
         if handler is None:
-            raise ToolError(f"Tool is not registered: {name}")
+            if self._nexus_tools is None or name not in self._nexus_tools.TOOLS:
+                detail = f" (NEXUS load error: {self._nexus_load_error})" if self._nexus_load_error else ""
+                raise ToolError(f"Tool is not registered: {name}{detail}")
+            try:
+                arguments = json.loads(raw_arguments or "{}")
+            except json.JSONDecodeError as exc:
+                raise ToolError("Tool arguments were not valid JSON.") from exc
+            if not isinstance(arguments, dict):
+                raise ToolError("Tool arguments must be a JSON object.")
+            approval_tools = {
+                "run_shell", "run_python", "launch_app", "android_action",
+                "install_apk", "download_apk", "send_notification",
+                "speak_text", "manage_routine", "clipboard", "manage_git",
+            }
+            if name in approval_tools:
+                if self.approval_callback is None:
+                    raise ToolError(f"{name} is disabled because interactive approval is unavailable.")
+                preview = json.dumps(arguments, ensure_ascii=False)[:1200]
+                if not self.approval_callback(f"Approve NEXUS action {name}: {preview}"):
+                    return {"approved": False, "cancelled": True,
+                            "message": "User declined. No action was executed."}
+            return self._nexus_tools.run(name, json.dumps(arguments, ensure_ascii=False))
         try:
             arguments = json.loads(raw_arguments or "{}")
         except json.JSONDecodeError as exc:

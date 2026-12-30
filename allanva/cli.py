@@ -7,6 +7,7 @@ from .security import load_vault, save_vault
 from .memory import Memory
 from .agent import Agent
 from .research import search_web
+from nexus import config as nexus_config
 
 def valid_base_url(value: str) -> bool:
     parsed = urlparse(value)
@@ -50,9 +51,14 @@ def main():
     if not vault.get("provider"):
         print("Run allanva again after completing setup.")
         return 1
+    try:
+        nexus_config.configure_byok(vault["provider"])
+    except Exception as exc:
+        print(f"BYOK bridge error: {exc}")
+        return 1
     memory = Memory()
     agent = Agent(vault["provider"], memory, approval_callback=approve_workspace_write)
-    print("\nAllanVA 0.4.0 | Termux runtime | BYOK")
+    print("\nAllanVA 0.5.0 | NEXUS capability port | Termux runtime | BYOK")
     print("Commands: /help /setup /search QUERY /plan TASK /tools /audit /workspace /check OPERATION /memory /remember TEXT /forget ID /clear /exit")
     try:
         while True:
@@ -69,6 +75,8 @@ def main():
                 print("/setup  change provider or keys\n/search QUERY  search the web with Tavily\n/plan TASK  generate a task plan\n/tools  list available AI tools and permission levels\n/check OPERATION  run a fixed workspace check (python_version, git_status, git_diff_stat, git_log, python_compile, python_tests)\n/audit  show recent tool execution events\n/workspace  show scoped workspace\n/memory  list saved notes\n/remember TEXT  save a memory note\n/forget ID  delete a memory note\n/clear  clear local conversation history\n/exit  quit")
                 continue
             if line == "/tools":
+                if agent.tools._nexus_load_error:
+                    print("NEXUS tools unavailable: " + agent.tools._nexus_load_error)
                 for item in agent.tools.descriptions:
                     print(f"{item['name']} | risk={item['risk']} | approval={item['approval']}")
                 continue
@@ -108,6 +116,7 @@ def main():
                 p = getpass.getpass("Vault passphrase to save setup: ")
                 setup(vault, p)
                 if vault.get("provider"):
+                    nexus_config.configure_byok(vault["provider"])
                     agent = Agent(vault["provider"], memory, approval_callback=approve_workspace_write)
                 continue
             if line == "/clear":
