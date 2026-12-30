@@ -1,0 +1,39 @@
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+from allanva import memory as memory_module
+
+class MemoryNotesTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        root = Path(self.temp.name)
+        self.patcher = patch.multiple(
+            memory_module,
+            APP_DIR=root,
+            DB=root / "memory.sqlite3",
+        )
+        self.patcher.start()
+        self.memory = memory_module.Memory()
+
+    def tearDown(self):
+        self.memory.close()
+        self.patcher.stop()
+        self.temp.cleanup()
+
+    def test_notes_can_be_added_listed_and_deleted(self):
+        note_id = self.memory.add_note("Use the Termux branch.")
+        notes = self.memory.saved_notes()
+        self.assertEqual(notes[0][0], note_id)
+        self.assertEqual(notes[0][1], "Use the Termux branch.")
+        self.assertTrue(self.memory.delete_note(note_id))
+        self.assertEqual(self.memory.saved_notes(), [])
+
+    def test_empty_and_oversized_notes_are_rejected(self):
+        with self.assertRaises(ValueError):
+            self.memory.add_note("  ")
+        with self.assertRaises(ValueError):
+            self.memory.add_note("x" * 2001)
+
+if __name__ == "__main__":
+    unittest.main()
