@@ -121,6 +121,48 @@ class ToolRegistry:
                              "approval": "tool_policy"})
         return base
 
+    @staticmethod
+    def _validate_schema_arguments(name: str, arguments: dict, schema: dict) -> None:
+        params = schema.get("function", {}).get("parameters") or {}
+        properties = params.get("properties") or {}
+        required = params.get("required") or []
+        missing = [key for key in required if key not in arguments]
+        if missing:
+            raise ToolError(f"{name} is missing required argument(s): {', '.join(missing)}")
+        if params.get("additionalProperties") is False:
+            unknown = sorted(set(arguments) - set(properties))
+            if unknown:
+                raise ToolError(f"{name} received unsupported argument(s): {', '.join(unknown)}")
+
+        def check_value(key: str, value, rule: dict) -> None:
+            expected = rule.get("type")
+            valid = True
+            if expected == "string":
+                valid = isinstance(value, str)
+            elif expected == "integer":
+                valid = isinstance(value, int) and not isinstance(value, bool)
+            elif expected == "number":
+                valid = isinstance(value, (int, float)) and not isinstance(value, bool)
+            elif expected == "boolean":
+                valid = isinstance(value, bool)
+            elif expected == "array":
+                valid = isinstance(value, list)
+                if valid and isinstance(rule.get("items"), dict):
+                    for index, item in enumerate(value):
+                        check_value(f"{key}[{index}]", item, rule["items"])
+            elif expected == "object":
+                valid = isinstance(value, dict)
+            if not valid:
+                raise ToolError(f"{name} argument '{key}' must be {expected or 'valid'}.")
+            choices = rule.get("enum")
+            if choices is not None and value not in choices:
+                raise ToolError(f"{name} argument '{key}' must be one of: {', '.join(map(str, choices))}.")
+
+        for key, value in arguments.items():
+            rule = properties.get(key)
+            if isinstance(rule, dict):
+                check_value(key, value, rule)
+
     def execute(self, name: str, raw_arguments: str) -> dict:
         handler = self._handlers.get(name)
         if handler is None:
@@ -133,6 +175,9 @@ class ToolRegistry:
                 raise ToolError("Tool arguments were not valid JSON.") from exc
             if not isinstance(arguments, dict):
                 raise ToolError("Tool arguments must be a JSON object.")
+            schema = next((item for item in self._nexus_definitions
+                           if item.get("function", {}).get("name") == name), {})
+            self._validate_schema_arguments(name, arguments, schema)
             approval_tools = {
                 "run_shell", "run_python", "launch_app", "android_action",
                 "install_apk", "download_apk", "download_file", "find_pdfs",

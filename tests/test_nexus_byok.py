@@ -62,6 +62,13 @@ class NexusByokTests(unittest.TestCase):
         self.assertEqual(len(seen), 4)
         self.assertIn("listen_speech", seen[0])
 
+    def test_nexus_tool_arguments_are_type_checked_before_approval(self):
+        seen = []
+        registry = ToolRegistry(approval_callback=lambda action: seen.append(action) or False)
+        with self.assertRaisesRegex(Exception, "must be string"):
+            registry.execute("run_shell", json.dumps({"command": 123}))
+        self.assertEqual(seen, [])
+
 
 if __name__ == "__main__":
     unittest.main()
