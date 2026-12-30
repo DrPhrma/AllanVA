@@ -103,7 +103,7 @@ def main():
         return 1
     memory = Memory()
     agent = Agent(vault["provider"], memory, approval_callback=approve_action)
-    print("\nAllanVA 0.6.0 | NEXUS capability port | Termux runtime | BYOK")
+    print("\nAllanVA 0.7.0 | NEXUS capability port | Termux runtime | BYOK")
     print("Commands: /help /setup /search QUERY /plan TASK /tools /audit /workspace /check OPERATION /memory /remember TEXT /forget ID /clear /exit")
     try:
         while True:
@@ -158,7 +158,7 @@ def main():
                 try:
                     from nexus import tools as nexus_tools
                     import os
-                    print(f"AllanVA 0.6.0 | BYOK active | NEXUS tools: {len(nexus_tools.TOOLS)} | AllanVA tools: {len(agent.tools._handlers)}")
+                    print(f"AllanVA 0.7.0 | BYOK active | NEXUS tools: {len(nexus_tools.TOOLS)} | AllanVA tools: {len(agent.tools._handlers)}")
                     print(f"Termux prefix: {os.environ.get('PREFIX', 'not detected')}")
                     print(f"Workspace: {agent.tools.workspace}")
                     print(f"NEXUS registry: {'available' if not agent.tools._nexus_load_error else agent.tools._nexus_load_error}")

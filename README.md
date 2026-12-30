@@ -45,7 +45,8 @@ A registered tool does not prove that the underlying package, companion app, And
 
 - `/help` show commands
 - `/setup` configure the BYOK provider and optional Tavily key
-- `/provider` show provider label, endpoint and model without exposing the key
+- `/provider` list saved BYOK profiles without exposing keys
+- `/provider switch LABEL` switch the active encrypted profile
 - `/status` show runtime and capability registration status
 - `/doctor` run local diagnostics
 - `/brief` show a device and project briefing
@@ -83,7 +84,7 @@ Review the exact operation and working directory before approving it. Do not app
 
 The NEXUS provider adapter reads the decrypted provider configuration passed by AllanVA at runtime. It does not read or write the legacy `~/.nexus/.env` provider-key file. The diagnostic command also checks AllanVA's in-memory encrypted-vault configuration rather than scanning legacy plaintext key files.
 
-The current AllanVA vault supports one OpenAI-compatible HTTPS provider. The original NEXUS multi-provider adapter code is preserved, but multi-provider credential storage and switching are not enabled until encrypted multi-provider vault support exists.
+The AllanVA vault supports multiple user-owned OpenAI-compatible HTTPS provider profiles. Each profile is encrypted in the same local vault. Use `/setup` to add or update a profile, `/provider` to list saved profiles, and `/provider switch LABEL` to activate one. Provider failover is deliberately disabled so prompts are never silently sent to a different configured service.
 
 No provider key is copied into source files, tool audit events, Git history or memory. Use `/setup` to change provider configuration. Never paste your API key into chat or terminal commands.
 

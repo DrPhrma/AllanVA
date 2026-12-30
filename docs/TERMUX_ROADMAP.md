@@ -43,7 +43,7 @@ The current priority is to complete the Termux runtime before beginning Android 
 1. Review and harden every NEXUS tool's argument validation, permission classification and audit handling.
 2. Expand automation lifecycle with routine editing, stronger cancellation and clearer execution history. Fixed diagnostics scheduling is implemented; arbitrary scripts remain approval-only and are not run unattended.
 3. Complete local security watcher and recovery workflow without exposing secrets or scanning private data outside explicit scope.
-4. Complete multi-provider encrypted BYOK storage and provider switching.
+4. Add optional per-profile model validation and usage controls. Multi-provider encrypted BYOK storage and explicit switching are implemented.
 5. Improve reliability: bounded retries, cancellation, timeout handling, tool-result limits and graceful provider errors.
 6. Add focused tests for each integration and security boundary.
 7. Complete Termux setup, diagnostics, optional dependency detection and user documentation.

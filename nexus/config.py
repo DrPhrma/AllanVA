@@ -1,4 +1,9 @@
 """NEXUS provider compatibility backed exclusively by AllanVA's encrypted BYOK vault."""
+import os
+
+# Non-secret preferences only (for example VISION_MODEL). Provider credentials
+# are never loaded from this legacy file.
+ENV_FILE = os.path.expanduser("~/.nexus/.env")
 _BYOK = {}
 _BYOK_PROFILES = {}
 _ACTIVE_BYOK = ""
