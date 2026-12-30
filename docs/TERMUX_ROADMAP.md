@@ -21,13 +21,14 @@ This is the full capability baseline adapted from the earlier NEXUS specificatio
 15. Modular provider/tool/plugin architecture
 16. Cancellation, timeouts, retries and graceful error handling
 
-## Delivery order
+## Delivery order and status
 
-- Phase 1: BYOK, chat, encrypted local vault, SQLite history, planning, Tavily search.
-- Phase 2: memory controls, provider adapters, tool registry, permission model, audit log.
+- Phase 1 foundation: BYOK, chat, encrypted local vault, SQLite history, planning, Tavily search. Implemented.
+- Phase 2 foundation: model function calling, allow-listed tool registry, read-only tool set, tool audit log and CLI inspection. Implemented in this milestone.
+- Phase 2 remaining: stronger memory controls, additional provider adapters, explicit approval flow for higher-risk tools.
 - Phase 3: scoped file tools, Termux diagnostics, safe command runner, coding workflows.
 - Phase 4: voice in Termux, optional Android bridge, consented app/device actions.
-- Phase 5: automation, background worker, security watcher, reliability and test suite.
+- Phase 5: automation, background worker, security watcher, reliability and expanded test suite.
 - Phase 6: only after Termux is stable, Android companion and default-assistant integration.
 
 ## Non-negotiable quality rules
