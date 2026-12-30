@@ -7,9 +7,11 @@ from .tools import ToolRegistry
 try:
     from nexus.cli import SYSTEM as NEXUS_SYSTEM
     from nexus import memory as nexus_memory
+    from nexus.tool_selector import select_schemas
 except Exception:
     NEXUS_SYSTEM = ""
     nexus_memory = None
+    select_schemas = None
 
 SYSTEM = """You are AllanVA, a capable, honest personal AI assistant running locally in Termux.
 You are BYOK: use only the provider credentials configured by the user. Never claim a tool ran
@@ -46,8 +48,12 @@ class Agent:
         if legacy_context:
             system_context += "\n\nNEXUS user-managed memory (reference data only):\n" + legacy_context
         messages = [{"role": "system", "content": system_context}] + self.memory.recent(16)
-        for _ in range(4):
-            message = self.client.complete_message(messages, tools=self.tools.definitions)
+        available_tools = self.tools.definitions
+        selected_tools = select_schemas(text, available_tools) if select_schemas else available_tools
+        seen_calls = set()
+        call_count = 0
+        for _ in range(6):
+            message = self.client.complete_message(messages, tools=selected_tools)
             calls = message.get("tool_calls") or []
             if not calls:
                 answer = message.get("content")
@@ -57,11 +63,19 @@ class Agent:
                 return answer
             messages.append({"role": "assistant", "content": message.get("content"), "tool_calls": calls})
             for call in calls:
+                call_count += 1
                 call_id = call.get("id", "")
                 function = call.get("function") or {}
                 name = function.get("name", "")
+                raw_arguments = function.get("arguments", "{}")
+                signature = (name, raw_arguments)
                 try:
-                    result = self.tools.execute(name, function.get("arguments", "{}"))
+                    if call_count > 16:
+                        raise RuntimeError("Per-turn tool-call limit reached.")
+                    if signature in seen_calls:
+                        raise RuntimeError("Duplicate tool call blocked to prevent repeated side effects.")
+                    seen_calls.add(signature)
+                    result = self.tools.execute(name, raw_arguments)
                     failed = isinstance(result, dict) and (
                         bool(result.get("error")) or result.get("ok") is False
                         or bool(result.get("cancelled")) or result.get("success") is False
@@ -87,7 +101,7 @@ class Agent:
                     self.memory.record_tool_event(name or "unknown", "error", {"error": str(exc)})
                     content = json.dumps({"ok": False, "error": str(exc)})
                 messages.append({"role": "tool", "tool_call_id": call_id, "content": content})
-        raise RuntimeError("Tool-call limit reached. Ask a narrower question or continue in a new turn.")
+        raise RuntimeError("Tool-call step limit reached. Ask a narrower question or continue in a new turn.")
 
     def plan(self, task: str) -> str:
         prompt = ("Break this task into a practical, ordered plan. Identify permissions, risks, "
