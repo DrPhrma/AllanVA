@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import patch
 import httpx
-from allanva.cli import valid_base_url, discover_models, recommended_model
+from allanva.cli import valid_base_url, discover_models, recommended_model, ProviderSetupError
 
 class URLValidationTests(unittest.TestCase):
     def test_accepts_https_endpoint(self):
@@ -42,6 +42,15 @@ class URLValidationTests(unittest.TestCase):
         )
         with patch("allanva.cli.httpx.get", return_value=response):
             self.assertEqual(discover_models("https://api.example.test/v1", "key"), [])
+
+
+    def test_model_discovery_rejects_invalid_api_key(self):
+        response = httpx.Response(
+            401, request=httpx.Request("GET", "https://api.example.test/v1/models")
+        )
+        with patch("allanva.cli.httpx.get", return_value=response):
+            with self.assertRaisesRegex(ProviderSetupError, "rejected this API key"):
+                discover_models("https://api.example.test/v1", "bad-key")
 
 if __name__ == "__main__":
     unittest.main()
