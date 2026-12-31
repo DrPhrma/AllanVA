@@ -50,10 +50,18 @@ def provider_configs() -> dict[str, dict]:
             "base_url": profile["base_url"],
             "env_key": "ALLANVA_ENCRYPTED_VAULT",
             "model": profile["model"],
-            "requires_key": True,
-            "has_key": bool(profile["api_key"]),
+            "requires_key": not profile["base_url"].startswith(
+                ("http://127.0.0.1", "http://localhost", "http://[::1]")
+            ),
+            "has_key": bool(profile["api_key"]) or profile["base_url"].startswith(
+                ("http://127.0.0.1", "http://localhost", "http://[::1]")
+            ),
             "api_key": profile["api_key"],
-            "configured": bool(profile["api_key"]),
+            "configured": bool(profile["model"]) and (
+                bool(profile["api_key"]) or profile["base_url"].startswith(
+                    ("http://127.0.0.1", "http://localhost", "http://[::1]")
+                )
+            ),
         }
         for name, profile in profiles.items()
     }
