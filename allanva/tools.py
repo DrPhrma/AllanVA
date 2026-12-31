@@ -109,7 +109,7 @@ class ToolRegistry:
             if name in {"inspect_project", "search_project"}:
                 base.append({"name": name, "risk": "read_only_workspace_code",
                              "approval": "not_required"})
-            elif name in {"search_music", "search_music_playlists", "list_music_playlists", "search_chat_export"}:
+            elif name in {"search_music", "search_music_playlists", "list_music_playlists", "search_chat_export", "connectivity_status"}:
                 base.append({"name": name, "risk": "read_only_local_media_search",
                              "approval": "not_required"})
             elif name == "run_security_scan":
