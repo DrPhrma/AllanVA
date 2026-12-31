@@ -221,6 +221,10 @@ The `download_file` tool accepts public HTTPS documents only: PDF, TXT, Markdown
 
 The document indexer extracts searchable text from PDF, DOCX, XLSX, PPTX, ODT, ODS and ODP files, plus TXT, Markdown and CSV. Spreadsheet values and slide/paragraph text are indexed with size and archive-expansion limits. This is text extraction for search and context, not a full-fidelity office editor or layout-preserving converter. Legacy binary DOC/XLS/PPT formats remain unsupported.
 
+## Approval-gated Android UI actions
+
+With Shizuku running and Termux authorized, AllanVA can inspect the current foreground accessibility hierarchy, tap a uniquely matched visible label, type into one focused non-password text field, and press a small allow-listed set of navigation keys. Every read/action requires approval, password field values are omitted, and the package launch allow-list persists locally. This does not read app-private databases, bypass sandboxing, or provide unattended UI control. Real-device/OEM acceptance is still required.
+
 ## Local reminders
 
 AllanVA supports local reminders stored in `~/.nexus/reminders.sqlite3`. Add one with a timezone-aware ISO-8601 timestamp:
