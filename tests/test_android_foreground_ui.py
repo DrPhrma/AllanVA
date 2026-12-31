@@ -134,5 +134,18 @@ class AndroidForegroundUITests(unittest.TestCase):
         self.assertNotIn("secret", str(result))
 
 
+    def test_failed_screen_dump_removes_stale_hierarchy(self):
+        with patch.object(android_actions.shutil, "which", return_value="/fake/rish"), \
+             patch.object(android_actions, "_rish_fixed", side_effect=[
+                 {"ok": False, "error": "uiautomator unavailable"},
+                 {"ok": True},
+             ]) as run:
+            nodes, error = android_actions._screen_nodes()
+        self.assertEqual(nodes, [])
+        self.assertIn("unavailable", error)
+        self.assertEqual(run.call_args_list[-1].args[0],
+                         "rm -f /data/local/tmp/AllanVA-uiautomator.xml")
+
+
 if __name__ == "__main__":
     unittest.main()
