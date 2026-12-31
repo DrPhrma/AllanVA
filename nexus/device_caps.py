@@ -58,7 +58,9 @@ def detect_capabilities() -> dict:
     )
     has_bridge = bridges["adb"]["available"] or bridges["rish_shizuku"]["available"]
 
-    if has_bridge and pm_status.get("permitted"):
+    if bridges["rish_shizuku"]["available"] and not pm_status.get("permitted"):
+        tier = "shizuku_bridge_unverified"
+    elif has_bridge and pm_status.get("permitted"):
         tier = "privileged_bridge"
     elif has_termux_api or linked_storage:
         tier = "termux_standard"
@@ -84,12 +86,28 @@ def detect_capabilities() -> dict:
         "bridges": bridges,
         "shizuku": {
             "rish_installed": shizuku_script,
-            "runtime_access_verified": bool(shizuku_script and pm_status.get("permitted")),
+            "runtime_access_verified": None,
+            "verification": "Run verify_shizuku_access explicitly to check the live Shizuku grant.",
             "note": "AllanVA does not pair or start Shizuku automatically. Pair/start it in the Shizuku app, then grant terminal-app access explicitly.",
         },
         "pm_packages": pm_status,
         "setup_hints": hints,
     }
+
+
+def verify_shizuku_access(_args: dict | None = None) -> dict:
+    """Explicitly test whether this Termux session is authorized by Shizuku."""
+    if not shutil.which("rish"):
+        return {"ok": False, "authorized": False, "error": "rish is not installed. Follow shizuku_setup_guide first."}
+    try:
+        result = subprocess.run(["rish", "-c", "id"], capture_output=True, text=True, timeout=8)
+    except subprocess.TimeoutExpired:
+        return {"ok": False, "authorized": False, "error": "Shizuku verification timed out. Check that its service is running."}
+    except OSError as exc:
+        return {"ok": False, "authorized": False, "error": "Could not start rish: " + type(exc).__name__}
+    if result.returncode != 0:
+        return {"ok": True, "authorized": False, "error": (result.stderr or result.stdout or "Shizuku did not authorize this terminal session.")[:240], "next_step": "Open Shizuku, start its service, and grant Termux access when Android asks. Then run this check again."}
+    return {"ok": True, "authorized": True, "message": "Shizuku authorized the Termux shell. Only explicitly supported actions are available."}
 
 
 def shizuku_setup_guide(_args: dict | None = None) -> dict:
@@ -117,6 +135,7 @@ def _tool_device_capabilities(_args: dict) -> dict:
     return detect_capabilities()
 
 SCHEMAS = [
+    {"type": "function", "function": {"name": "verify_shizuku_access", "description": "Explicitly test whether the current Termux shell has been authorized by the running Shizuku service.", "parameters": {"type": "object", "properties": {}, "required": []}}},
     {
         "type": "function",
         "function": {
@@ -142,4 +161,5 @@ SCHEMAS = [
 TOOLS = {
     "device_capabilities": _tool_device_capabilities,
     "shizuku_setup_guide": shizuku_setup_guide,
+    "verify_shizuku_access": verify_shizuku_access,
 }
