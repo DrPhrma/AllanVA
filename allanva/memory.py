@@ -504,11 +504,35 @@ class Memory:
         if len(serialized.encode("utf-8")) > 1024 * 1024:
             raise ValueError("Agent run context exceeds the 1 MiB storage limit.")
         safe_tool = copy.deepcopy(current_tool) if current_tool else None
-        if safe_tool and safe_tool.get("name") == "compose_email_draft":
-            safe_tool["arguments"] = {"to": ["[redacted]"], "cc": [],
-                                      "subject": "[redacted]", "body": "[redacted]"}
-        elif safe_tool and safe_tool.get("name") == "type_text":
-            safe_tool["arguments"] = {"text": "[redacted]"}
+        if safe_tool:
+            tool_name = safe_tool.get("name", "")
+            arguments = safe_tool.get("arguments") or {}
+            if tool_name == "compose_email_draft":
+                arguments = {"to": ["[redacted]"], "cc": [],
+                             "subject": "[redacted]", "body": "[redacted]"}
+            elif tool_name == "type_text":
+                arguments = {"text": "[redacted]"}
+            elif tool_name == "browser_fill":
+                arguments = dict(arguments)
+                arguments["text"] = "[redacted]"
+            elif tool_name in {"speak_text", "speak_aloud", "send_notification"}:
+                arguments = dict(arguments)
+                for key in ("text", "body", "message"):
+                    if key in arguments:
+                        arguments[key] = "[redacted]"
+            elif tool_name == "clipboard":
+                arguments = dict(arguments)
+                for key in ("text", "value"):
+                    if key in arguments:
+                        arguments[key] = "[redacted]"
+            elif tool_name in {"download_file", "browser_navigate"}:
+                arguments = dict(arguments)
+                if isinstance(arguments.get("url"), str):
+                    parsed = urllib.parse.urlsplit(arguments["url"])
+                    arguments["url"] = urllib.parse.urlunsplit(
+                        (parsed.scheme, parsed.netloc, parsed.path, "", "")
+                    )
+            safe_tool["arguments"] = arguments
         tool_json = json.dumps(_redact_json_value(safe_tool), ensure_ascii=False) if safe_tool else ""
         metadata_json = json.dumps(_redact_json_value(metadata or {}), ensure_ascii=False)
         if len(tool_json) > 12000 or len(metadata_json) > 12000:
