@@ -35,7 +35,7 @@ The current priority is to complete the Termux runtime before beginning Android 
 - Tool registry: AllanVA and NEXUS tools are exposed together.
 - File management: NEXUS allowed-root and confirmation gates are retained.
 - Shell/Python execution: available through NEXUS with an additional AllanVA per-action approval.
-- Local memory: AllanVA notes plus NEXUS reference memory are included in agent context. Older conversation turns are progressively summarised by the active BYOK model and stored locally; the latest 24 messages remain verbatim. When FTS5 finds no history match, the active BYOK model can select relevant paraphrase matches from a bounded set of older turns. Clearing chat history also clears its rolling summary. There is no persistent embedding/vector index yet.
+- Local memory: AllanVA notes plus NEXUS reference memory are included in agent context. Older conversation turns are progressively summarised by the active BYOK model and stored locally; the latest 24 messages remain verbatim. When FTS5 finds no history match, the active BYOK model can select relevant paraphrase matches from a bounded set of older turns. Clearing chat history also clears its rolling summary. An optional persistent vector index is now available through OpenAI-compatible and native Gemini embedding endpoints. It is off by default because it sends secret-redacted older turns and queries to the selected provider; the user must enable it with `/memory embeddings on MODEL_ID`. Vectors remain local in SQLite and are scoped to provider/model.
 - CLI: setup, provider status, diagnostics, briefing, search, planning, tools, workspace checks, file-index rescan, voice input, speech output, routines, sessions and scheduled-diagnostics commands.
 - Routine lifecycle: save, edit, list, run, inspect bounded execution history, disable and delete; deleting a routine preserves its execution history. Execution still uses the existing per-action shell/Python approval path.
 - Background automation: Termux JobScheduler integration for fixed read-only diagnostics plus the local repository secret/permission scan. Arbitrary shell/Python routines are not scheduled unattended.
@@ -67,7 +67,7 @@ These are product targets, not a claim that every provider integration already e
 
 ## Remaining Termux completion work
 
-1. Add an optional persistent embedding/vector index for lower-latency semantic retrieval. A BYOK model-assisted paraphrase fallback now runs when FTS5 returns no match, while FTS5 remains the default low-cost path.
+1. Improve vector-index lifecycle, backfill progress and provider migration handling. The optional persistent BYOK vector index is implemented for OpenAI-compatible and Gemini embedding endpoints, with explicit opt-in, local SQLite storage and a default-off privacy posture.
 2. Review and harden every NEXUS tool's argument validation, permission classification and audit handling; test each integration boundary.
 3. Extend cooperative cancellation beyond shell/Python to crawler and long agent tasks. OCR and shell/Python subprocesses now run in process groups and terminate child processes on timeout or Ctrl+C. Long-running Python loops and crawler request sequences still need cooperative cancellation tokens.
 4. Expand end-to-end repair validation across real Android/Gradle projects. The agent now allows at most two repair attempts per coding check; persistent pre-edit checkpoints and conflict-checked, approval-gated restore are implemented.
