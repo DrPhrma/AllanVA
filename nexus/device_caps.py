@@ -91,10 +91,40 @@ def detect_capabilities() -> dict:
         "setup_hints": hints,
     }
 
+
+def shizuku_setup_guide(_args: dict | None = None) -> dict:
+    """Return safe, user-driven Shizuku pairing and Termux bridge instructions."""
+    status = detect_capabilities()
+    return {
+        "status": status.get("shizuku", {}),
+        "steps": [
+            "Install Shizuku from its official distribution source and open it.",
+            "On Android 11 or newer: enable Developer options, open Wireless debugging, and keep the phone on the same Wi-Fi network only if your Android pairing flow requires it.",
+            "In Shizuku, choose Pairing. In Android Wireless debugging, choose Pair device with pairing code, then enter the displayed code in the Shizuku pairing notification.",
+            "Return to Shizuku and tap Start. Pairing and starting are separate actions. Android may stop the service after a reboot, so check Shizuku again after restarting the phone.",
+            "In Shizuku, open the terminal-app integration instructions and follow its own steps to install the rish script into Termux. Do not use an untrusted copy of rish.",
+            "Return to Termux and run /doctor. AllanVA will report whether rish is present and whether read-only Android package access is working.",
+            "When Android asks whether Termux may use Shizuku, review the request and grant it only if you intended to enable AllanVA's Android controls."
+        ],
+        "notes": [
+            "On Android versions without Wireless debugging, Shizuku requires a supported root or computer-assisted ADB start method.",
+            "Shizuku does not bypass every Android app sandbox or grant access to another app's private messages or account data.",
+            "AllanVA does not pair, start, or grant Shizuku access silently."
+        ]
+    }
+
 def _tool_device_capabilities(_args: dict) -> dict:
     return detect_capabilities()
 
 SCHEMAS = [
+    {
+        "type": "function",
+        "function": {
+            "name": "shizuku_setup_guide",
+            "description": "Show user-driven Shizuku pairing, service-start, Termux rish setup, and verification steps.",
+            "parameters": {"type": "object", "properties": {}, "required": []},
+        },
+    },
     {
         "type": "function",
         "function": {
@@ -111,4 +141,5 @@ SCHEMAS = [
 
 TOOLS = {
     "device_capabilities": _tool_device_capabilities,
+    "shizuku_setup_guide": shizuku_setup_guide,
 }
