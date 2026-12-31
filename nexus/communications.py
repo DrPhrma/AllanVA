@@ -40,7 +40,7 @@ def compose_email_draft(args: dict) -> dict:
             raise ValueError("Subject must be at most 200 characters and contain no newlines.")
         if len(body) > 8000:
             raise ValueError("Email body exceeds the 8000 character limit.")
-        if any(ord(ch) < 9 or (13 < ord(ch) < 32) or ord(ch) == 127 for ch in body):
+        if any((ord(ch) < 32 and ch not in "\\t\\n\\r") or ord(ch) == 127 for ch in body):
             raise ValueError("Email body contains unsupported control characters.")
         uri = "mailto:" + ",".join(quote(address, safe="@.") for address in recipients)
         params = []
