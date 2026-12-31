@@ -2,6 +2,8 @@ import json
 import os
 import re
 import subprocess
+import shlex
+import shutil
 from pathlib import Path
 from difflib import SequenceMatcher
 
@@ -9,7 +11,15 @@ CACHE = Path.home() / ".cache" / "nexus" / "app_labels.json"
 USER_ID = "0"
 
 def run(cmd, timeout=15):
+    """Run fixed Android package-manager commands through Shizuku when available."""
     try:
+        if cmd and cmd[0] in {"cmd", "am", "pm"} and shutil.which("rish"):
+            return subprocess.run(
+                ["rish", "-c", shlex.join(cmd)],
+                capture_output=True, text=True, timeout=timeout
+            )
+        if not cmd or not shutil.which(cmd[0]):
+            return None
         return subprocess.run(
             cmd, capture_output=True, text=True, timeout=timeout
         )
