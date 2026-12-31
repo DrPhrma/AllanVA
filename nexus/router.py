@@ -67,6 +67,7 @@ def provider_configs() -> dict[str, dict]:
             "configured": bool(profile["model"]) and (
                 bool(profile["api_key"]) or _is_local_endpoint(profile["base_url"])
             ),
+            "daily_token_limit": int(profile.get("daily_token_limit", 0)),
         }
         for name, profile in profiles.items()
     }
@@ -97,6 +98,50 @@ def set_active_provider(provider_name: str, model: str | None = None,
     config.set_active_byok(name)
     return {"active_provider": name, "model": cfgs[name]["model"],
             "fallback_chain": []}
+
+def daily_usage(provider: str) -> dict:
+    """Return today's local-time token usage for one saved profile."""
+    now = time.time()
+    local = time.localtime(now)
+    midnight = time.mktime((local.tm_year, local.tm_mon, local.tm_mday,
+                            0, 0, 0, local.tm_wday, local.tm_yday, local.tm_isdst))
+    conn = memory.connect()
+    try:
+        _ensure_usage(conn)
+        row = conn.execute(
+            "SELECT COALESCE(SUM(total_tokens),0), COUNT(*) FROM api_usage "
+            "WHERE provider=? AND created_at>=? AND success=1",
+            (provider, midnight),
+        ).fetchone()
+        return {"provider": provider, "tokens_today": int(row[0]),
+                "successful_calls_today": int(row[1])}
+    finally:
+        conn.close()
+
+
+def usage_limit_status(provider: str) -> dict:
+    cfg = provider_configs().get(provider)
+    if not cfg:
+        return {"allowed": False, "error": "Provider profile is not configured."}
+    limit = int(cfg.get("daily_token_limit", 0))
+    usage = daily_usage(provider)
+    remaining = max(0, limit - usage["tokens_today"]) if limit else None
+    return {"allowed": not limit or usage["tokens_today"] < limit,
+            "daily_token_limit": limit, **usage, "remaining_tokens": remaining}
+
+
+def assert_usage_allowed(provider: str | None = None) -> None:
+    active = provider or get_active_provider()[0]
+    if active not in provider_configs():
+        return
+    status = usage_limit_status(active)
+    if not status.get("allowed"):
+        raise RouterError(
+            f"Daily token limit reached for profile '{active}' "
+            f"({status['tokens_today']}/{status['daily_token_limit']}). "
+            "Change the profile limit or wait for the next local day."
+        )
+
 
 def _ensure_usage(conn) -> None:
     conn.execute("CREATE TABLE IF NOT EXISTS api_usage (id INTEGER PRIMARY KEY AUTOINCREMENT, provider TEXT NOT NULL, model TEXT NOT NULL, prompt_tokens INTEGER NOT NULL DEFAULT 0, completion_tokens INTEGER NOT NULL DEFAULT 0, total_tokens INTEGER NOT NULL DEFAULT 0, latency_ms INTEGER NOT NULL DEFAULT 0, success INTEGER NOT NULL DEFAULT 1, error TEXT NOT NULL DEFAULT '', created_at REAL NOT NULL);")
@@ -530,6 +575,11 @@ def route_chat(messages: list[dict], provider: str | None = None, model: str | N
     errors = []
     for idx, pname in enumerate(candidates):
         cfg = cfgs[pname]
+        try:
+            assert_usage_allowed(pname)
+        except RouterError as exc:
+            errors.append(str(exc))
+            continue
         use_model = model if (idx == 0 and model) else cfg["model"]
         if cfg["requires_key"] and not cfg["has_key"]:
             err = f"{pname}: missing {cfg['env_key']}"
