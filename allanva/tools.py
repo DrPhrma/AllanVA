@@ -1,6 +1,7 @@
 """Permission-aware, workspace-scoped tools for AllanVA."""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import platform
@@ -8,9 +9,12 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import shutil
+import uuid
 from datetime import datetime
 from pathlib import Path
 from typing import Callable
+from .security import APP_DIR
 
 MAX_READ_BYTES = 64 * 1024
 MAX_WRITE_BYTES = 64 * 1024
@@ -43,6 +47,8 @@ class ToolRegistry:
             "write_workspace_file": self._write_workspace_file,
             "write_workspace_files": self._write_workspace_files,
             "run_workspace_check": self._run_workspace_check,
+            "list_workspace_checkpoints": self._list_workspace_checkpoints,
+            "restore_workspace_checkpoint": self._restore_workspace_checkpoint,
         }
         self._definitions = [
             self._tool("get_local_time", "Get the device's current local date, time and UTC offset.", {}),
@@ -72,6 +78,12 @@ class ToolRegistry:
                            "git_log", "python_compile", "python_tests", "gradle_tasks",
                            "gradle_build_debug", "gradle_test", "gradle_lint"
                        ]}}, ["operation"]),
+            self._tool("list_workspace_checkpoints",
+                       "List automatic pre-edit workspace checkpoints, including their IDs and changed paths. Read-only.",
+                       {}),
+            self._tool("restore_workspace_checkpoint",
+                       "Restore files from an automatic pre-edit checkpoint only when their current contents still match the version written by that batch. Requires explicit approval.",
+                       {"checkpoint_id": {"type": "string"}}, ["checkpoint_id"]),
         ]
         # NEXUS's full capability registry is loaded as an additional tool
         # provider. AllanVA remains the entry point and credential owner.
@@ -239,6 +251,8 @@ class ToolRegistry:
             "write_workspace_file": {"path", "content", "overwrite"},
             "write_workspace_files": {"files"},
             "run_workspace_check": {"operation"},
+            "list_workspace_checkpoints": set(),
+            "restore_workspace_checkpoint": {"checkpoint_id"},
         }[name]
         if set(arguments) != expected:
             raise ToolError("Tool arguments did not match the required schema.")
@@ -310,36 +324,190 @@ class ToolRegistry:
         return {"path": str(target.relative_to(self.workspace)), "content": content, "bytes": size}
 
     def _write_workspace_file(self, args: dict) -> dict:
-        raw_path, content, overwrite = args["path"], args["content"], args["overwrite"]
-        if not isinstance(content, str) or not isinstance(overwrite, bool):
-            raise ToolError("Invalid file content or overwrite flag.")
-        encoded = content.encode("utf-8")
-        if len(encoded) > MAX_WRITE_BYTES:
-            raise ToolError(f"File exceeds the {MAX_WRITE_BYTES}-byte write limit.")
-        target = self._safe_path(raw_path)
-        exists = target.exists()
-        if exists and not overwrite:
-            raise ToolError("File already exists. Set overwrite=true only if replacement is intended.")
-        if target.exists() and not target.is_file():
-            raise ToolError("Target is not a regular file.")
-        if self.approval_callback is None:
-            raise ToolError("Writing is disabled because no interactive approval handler is configured.")
-        action = f"Write {len(encoded)} bytes to {target.relative_to(self.workspace)}" + (" (replace existing file)" if exists else "")
-        if not self.approval_callback(action):
-            return {"approved": False, "message": "User declined the write. No file or directory was changed."}
-        target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        target = self._safe_path(raw_path)
-        if exists:
-            target.write_bytes(encoded)
-        else:
-            with target.open("xb") as handle:
-                handle.write(encoded)
+        result = self._write_workspace_files({
+            "files": [{"path": args["path"], "content": args["content"],
+                       "overwrite": args["overwrite"]}]
+        })
+        if not result.get("approved"):
+            return result
+        item = result["files_written"][0]
+        return {"approved": True, "path": item["path"],
+                "bytes_written": item["bytes_written"],
+                "checkpoint_id": result.get("checkpoint_id")}
+
+    def _checkpoint_root(self) -> Path:
+        root = APP_DIR / "workspace-checkpoints"
+        root.mkdir(mode=0o700, parents=True, exist_ok=True)
         try:
-            os.chmod(target, 0o600)
+            os.chmod(root, 0o700)
         except OSError:
             pass
-        return {"approved": True, "path": str(target.relative_to(self.workspace)),
-                "bytes_written": len(encoded)}
+        return root
+
+    def _create_checkpoint(self, prepared: list[dict]) -> tuple[str, Path]:
+        checkpoint_id = uuid.uuid4().hex[:12]
+        root = self._checkpoint_root()
+        folder = root / checkpoint_id
+        folder.mkdir(mode=0o700)
+        entries = []
+        total_backup = 0
+        try:
+            for index, item in enumerate(prepared):
+                target = item["target"]
+                entry = {
+                    "path": str(target.relative_to(self.workspace)),
+                    "existed": bool(item["exists"]),
+                    "after_sha256": hashlib.sha256(item["content"]).hexdigest(),
+                    "backup": None,
+                    "before_sha256": None,
+                    "mode": 0o600,
+                }
+                if item["exists"]:
+                    stat = target.stat()
+                    size = stat.st_size
+                    total_backup += size
+                    if total_backup > 4 * 1024 * 1024:
+                        raise ToolError("Checkpoint backup would exceed the 4 MiB safety limit.")
+                    original = target.read_bytes()
+                    backup_name = f"{index}.bin"
+                    backup_path = folder / backup_name
+                    backup_path.write_bytes(original)
+                    os.chmod(backup_path, 0o600)
+                    entry["backup"] = backup_name
+                    entry["before_sha256"] = hashlib.sha256(original).hexdigest()
+                    entry["mode"] = stat.st_mode & 0o777
+                entries.append(entry)
+            manifest = {"id": checkpoint_id, "created_at": datetime.now().astimezone().isoformat(),
+                        "workspace": str(self.workspace), "entries": entries}
+            manifest_path = folder / "manifest.json"
+            manifest_path.write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
+            os.chmod(manifest_path, 0o600)
+            return checkpoint_id, folder
+        except Exception:
+            shutil.rmtree(folder, ignore_errors=True)
+            raise
+
+    def _list_workspace_checkpoints(self, _: dict) -> dict:
+        root = self._checkpoint_root()
+        checkpoints = []
+        for folder in sorted(root.iterdir(), key=lambda path: path.stat().st_mtime, reverse=True):
+            if folder.is_symlink() or not folder.is_dir():
+                continue
+            manifest_path = folder / "manifest.json"
+            try:
+                if manifest_path.is_symlink() or not manifest_path.is_file():
+                    continue
+                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+                entries = manifest.get("entries")
+                if manifest.get("id") != folder.name or not isinstance(entries, list):
+                    continue
+                checkpoints.append({
+                    "id": folder.name,
+                    "created_at": manifest.get("created_at"),
+                    "files": [item.get("path") for item in entries if isinstance(item, dict)],
+                })
+            except (OSError, ValueError, TypeError):
+                continue
+            if len(checkpoints) >= 30:
+                break
+        return {"checkpoints": checkpoints}
+
+    def _restore_workspace_checkpoint(self, args: dict) -> dict:
+        checkpoint_id = args["checkpoint_id"]
+        if not isinstance(checkpoint_id, str) or not re.fullmatch(r"[a-f0-9]{12}", checkpoint_id):
+            raise ToolError("Checkpoint ID must be a 12-character lowercase hexadecimal ID.")
+        folder = self._checkpoint_root() / checkpoint_id
+        if folder.is_symlink() or not folder.is_dir():
+            raise ToolError("Checkpoint was not found.")
+        manifest_path = folder / "manifest.json"
+        if manifest_path.is_symlink() or not manifest_path.is_file():
+            raise ToolError("Checkpoint manifest is missing or unsafe.")
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise ToolError("Checkpoint manifest could not be read.") from exc
+        if manifest.get("id") != checkpoint_id or manifest.get("workspace") != str(self.workspace):
+            raise ToolError("Checkpoint does not belong to this workspace.")
+        entries = manifest.get("entries")
+        if not isinstance(entries, list) or not entries or len(entries) > 8:
+            raise ToolError("Checkpoint manifest is invalid.")
+        prepared = []
+        for entry in entries:
+            if not isinstance(entry, dict):
+                raise ToolError("Checkpoint entry is invalid.")
+            target = self._safe_path(entry.get("path", ""))
+            if target.is_symlink() or not target.is_file():
+                raise ToolError(f"Checkpoint target is missing or unsafe: {entry.get('path')}")
+            current = target.read_bytes()
+            if hashlib.sha256(current).hexdigest() != entry.get("after_sha256"):
+                raise ToolError(f"Checkpoint conflict: {entry.get('path')} changed after the checkpoint. No files were restored.")
+            original = None
+            if entry.get("existed"):
+                backup_name = entry.get("backup")
+                if not isinstance(backup_name, str) or not re.fullmatch(r"[0-7]+\.bin", backup_name):
+                    raise ToolError("Checkpoint backup reference is invalid.")
+                backup_path = folder / backup_name
+                if backup_path.is_symlink() or not backup_path.is_file():
+                    raise ToolError("Checkpoint backup is missing or unsafe.")
+                original = backup_path.read_bytes()
+                if hashlib.sha256(original).hexdigest() != entry.get("before_sha256"):
+                    raise ToolError("Checkpoint backup integrity check failed.")
+            prepared.append({"target": target, "original": original,
+                             "mode": int(entry.get("mode", 0o600)),
+                             "path": entry.get("path")})
+        if self.approval_callback is None:
+            raise ToolError("Restore is disabled because interactive approval is unavailable.")
+        preview = "\n".join("- " + item["path"] for item in prepared)
+        if not self.approval_callback(
+            f"Restore checkpoint {checkpoint_id}. This will replace or remove these workspace files:\n{preview}"
+        ):
+            return {"approved": False, "cancelled": True,
+                    "message": "User declined. No workspace files were changed."}
+        staged = []
+        records = []
+        try:
+            for item in prepared:
+                target = item["target"]
+                fd, rollback_name = tempfile.mkstemp(prefix=".allanva-restore-rollback-", dir=str(target.parent))
+                os.close(fd)
+                rollback_path = Path(rollback_name)
+                rollback_path.unlink()
+                stage_path = None
+                if item["original"] is not None:
+                    fd, stage_name = tempfile.mkstemp(prefix=".allanva-restore-stage-", dir=str(target.parent))
+                    stage_path = Path(stage_name)
+                    with os.fdopen(fd, "wb") as handle:
+                        handle.write(item["original"])
+                        handle.flush()
+                    os.chmod(stage_path, item["mode"])
+                staged.append((target, rollback_path, stage_path))
+            for target, rollback_path, stage_path in staged:
+                records.append((target, rollback_path))
+                os.replace(target, rollback_path)
+                if stage_path is not None:
+                    os.replace(stage_path, target)
+        except Exception as exc:
+            rollback_errors = []
+            for target, rollback_path in reversed(records):
+                try:
+                    if target.exists():
+                        target.unlink()
+                    if rollback_path.exists():
+                        os.replace(rollback_path, target)
+                except OSError as rollback_exc:
+                    rollback_errors.append(type(rollback_exc).__name__)
+            for _, _, stage_path in staged:
+                if stage_path and stage_path.exists():
+                    stage_path.unlink()
+            if rollback_errors:
+                raise ToolError("Checkpoint restore failed; rollback needs attention: " + ", ".join(rollback_errors)) from exc
+            raise ToolError(f"Checkpoint restore failed; previous files were restored: {type(exc).__name__}") from exc
+        for _, rollback_path in records:
+            if rollback_path.exists():
+                rollback_path.unlink()
+        return {"approved": True, "checkpoint_id": checkpoint_id,
+                "restored_files": [item["path"] for item in prepared],
+                "note": "Files created by the original batch were removed; replaced files were restored."}
 
     def _write_workspace_files(self, args: dict) -> dict:
         files = args["files"]
@@ -391,6 +559,7 @@ class ToolRegistry:
             return {"approved": False, "cancelled": True,
                     "message": "User declined. No workspace files were changed."}
 
+        checkpoint_id, checkpoint_folder = self._create_checkpoint(prepared)
         staged = []
         records = []
         try:
@@ -446,6 +615,7 @@ class ToolRegistry:
                     "Batch write failed and rollback needs attention: "
                     + ", ".join(rollback_errors)
                 ) from exc
+            shutil.rmtree(checkpoint_folder, ignore_errors=True)
             if isinstance(exc, ToolError):
                 raise
             raise ToolError(f"Batch write failed; previous files were restored: {type(exc).__name__}") from exc
@@ -467,6 +637,7 @@ class ToolRegistry:
                 for item, _ in staged
             ],
             "total_bytes": total_bytes,
+            "checkpoint_id": checkpoint_id,
             "rolled_back_on_error": True,
         }
 
