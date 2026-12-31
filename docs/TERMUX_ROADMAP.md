@@ -38,6 +38,7 @@ The current priority is to complete the Termux runtime before beginning Android 
 - Shizuku setup: `shizuku_setup_guide` explains pairing, service startup and Termux `rish` installation; `verify_shizuku_access` performs an explicit live authorization check. Android app package operations use `rish` when present.
 - Basic device controls: `control_device` supports audio volume up/down/set, screen brightness and flashlight via Termux:API, with interactive approval on every change and bounded inputs. Capability detection checks the required commands.
 - Local music library: `search_music` scans shared-storage audio files and reads title/artist/album/genre tags when available (filename fallback); `create_music_playlist` builds a local M3U8 playlist after approval, never overwrites an existing playlist, and does not claim to edit streaming-service playlists.
+- User-selected chat export search: `search_chat_export` searches a supplied `.txt` or `.json` export in shared storage with a 10 MiB cap and bounded results. It does not read private messaging-app databases or open conversations.
 - Security watcher: GitHub workflow ported; local `/security` scan checks repository text files for common credential formats and verifies AllanVA vault permissions. It reports file/line only and never prints matched values.
 - Unit and compile checks: run in GitHub Actions after commits.
 - Workspace coding discovery: bounded project inspection and literal source search are implemented, scoped to the dedicated AllanVA workspace; likely secret files and symlinks are excluded.
