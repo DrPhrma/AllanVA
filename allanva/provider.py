@@ -90,8 +90,23 @@ class OpenAICompatible:
                 return "strict tool schema"
         return None
 
+    def _record_usage(self, usage: dict, latency_ms: int) -> None:
+        try:
+            from nexus import config as nexus_config, router
+            router.record_usage(
+                nexus_config.get_active_byok_name() or "byok", self.model,
+                usage.get("prompt_tokens", 0),
+                usage.get("completion_tokens", 0),
+                usage.get("total_tokens", 0),
+                latency_ms, True,
+            )
+        except Exception:
+            # Usage telemetry must never break a successful chat response.
+            pass
+
     def complete_message(self, messages: list[dict], temperature: float = 0.4,
                          tools: list[dict] | None = None) -> dict:
+        started = time.monotonic()
         payload = {"model": self.model, "messages": messages, "temperature": temperature}
         if tools:
             payload["tools"] = tools
@@ -131,6 +146,8 @@ class OpenAICompatible:
                 message = data["choices"][0]["message"]
                 if not isinstance(message, dict):
                     raise ValueError("Invalid assistant message")
+                usage = data.get("usage") or {}
+                self._record_usage(usage, int((time.monotonic() - started) * 1000))
                 return message
             except httpx.HTTPStatusError as exc:
                 status = exc.response.status_code
