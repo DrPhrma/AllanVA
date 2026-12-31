@@ -324,7 +324,7 @@ class Memory:
                 "SELECT id FROM messages ORDER BY id DESC LIMIT 1 OFFSET 23"
             ).fetchone()
             pending = 0
-            if cutoff:
+            if rows.get("embeddings_enabled") == "1" and cutoff:
                 pending = self.db.execute(
                     "SELECT COUNT(*) FROM messages m WHERE m.id<? AND NOT EXISTS "
                     "(SELECT 1 FROM message_embeddings e WHERE e.message_id=m.id "
