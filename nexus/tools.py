@@ -362,3 +362,12 @@ try:
 except Exception as _media_library_error:
     print("Local media library registration failed:", _media_library_error)
 
+
+# ALLANVA_USER_SELECTED_CHAT_EXPORT_SEARCH
+try:
+    from nexus import chat_exports as _chat_exports
+    SCHEMAS.extend(_chat_exports.SCHEMAS)
+    TOOLS.update(_chat_exports.TOOLS)
+except Exception as _chat_exports_error:
+    print("Chat export search registration failed:", _chat_exports_error)
+
