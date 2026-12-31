@@ -10,7 +10,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import shutil
 import uuid
 from datetime import datetime
 from pathlib import Path
@@ -123,6 +122,10 @@ class ToolRegistry:
             {"name": "write_workspace_files", "risk": "multi_file_workspace_change", "approval": "required_once_for_batch"},
             {"name": "run_workspace_check", "risk": "fixed_diagnostics_build_or_code_execution",
              "approval": "required_for_compile_and_tests"},
+            {"name": "list_workspace_checkpoints", "risk": "read_only_workspace_checkpoint_list",
+             "approval": "not_required"},
+            {"name": "restore_workspace_checkpoint", "risk": "workspace_restore",
+             "approval": "required_each_time"},
         ]
         internal_gate = {
             "write_text_file", "move_paths", "delete_paths", "copy_paths",
