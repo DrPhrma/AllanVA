@@ -107,6 +107,30 @@ class NexusByokTests(unittest.TestCase):
                 "kind": "openai_compat",
             })
 
+    def test_profile_daily_token_limit_is_preserved_and_enforced(self):
+        profile = {
+            "label": "Groq", "base_url": "https://api.groq.com/openai/v1",
+            "model": "groq-model", "api_key": "groq-test-key",
+            "kind": "openai_compat", "daily_token_limit": 5000,
+        }
+        config.configure_byok(profile)
+        self.assertEqual(router.provider_configs()["byok"]["daily_token_limit"], 5000)
+        with patch("nexus.router.usage_limit_status", return_value={
+            "allowed": False, "tokens_today": 5000, "daily_token_limit": 5000
+        }), patch("nexus.router._call_openai_compat") as call:
+            result = router.route_chat([{"role": "user", "content": "hello"}],
+                                       allow_fallback=False)
+        self.assertFalse(result["ok"])
+        self.assertIn("Daily token limit reached", result["attempts"][0])
+        call.assert_not_called()
+
+    def test_invalid_daily_token_limit_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "between 0 and 10000000"):
+            config.configure_byok({
+                "label": "Groq", "base_url": "https://api.groq.com/openai/v1",
+                "model": "model", "api_key": "test", "daily_token_limit": -1,
+            })
+
     def test_tool_registry_loads_nexus_capabilities(self):
         registry = ToolRegistry(approval_callback=lambda _: False)
         names = {item["function"]["name"] for item in registry.definitions}
