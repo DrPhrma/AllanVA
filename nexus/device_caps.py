@@ -50,6 +50,7 @@ def detect_capabilities() -> dict:
         "rish_shizuku": _cmd_info("rish"),
     }
     pm_status = _probe_pm_packages()
+    shizuku_script = bridges['rish_shizuku']['available']
 
     has_termux_api = any(
         cmds[k]["available"]
@@ -69,14 +70,23 @@ def detect_capabilities() -> dict:
         hints.append("Run termux-setup-storage and grant storage permission to access /sdcard folders.")
     if not has_termux_api:
         hints.append("Install Termux:API app and 'pkg install termux-api' for battery, clipboard, TTS, STT, and notifications.")
+    if not shizuku_script:
+        hints.append("For advanced Android controls, install Shizuku, start its service using Wireless debugging or a supported root method, then enable its terminal-app integration and make the rish command available in Termux. Pairing and starting the service are separate steps.")
+    elif not pm_status.get("permitted"):
+        hints.append("The rish command is installed, but Android package-manager access has not been verified. Open Shizuku, confirm its service is running, authorize the terminal app if prompted, then run /doctor again.")
     if not pm_status.get("permitted") and not has_bridge:
-        hints.append("Direct pm/am package queries are restricted on standard Android; optionally configure Wireless ADB (android-tools) or Shizuku (rish) for advanced device control.")
+        hints.append("Direct pm/am package queries are restricted on standard Android; configure Shizuku (rish) or Wireless ADB for advanced device control.")
 
     return {
         "tier": tier,
         "shared_storage": {"accessible": bool(linked_storage), "path": linked_storage},
         "termux_commands": cmds,
         "bridges": bridges,
+        "shizuku": {
+            "rish_installed": shizuku_script,
+            "runtime_access_verified": bool(shizuku_script and pm_status.get("permitted")),
+            "note": "AllanVA does not pair or start Shizuku automatically. Pair/start it in the Shizuku app, then grant terminal-app access explicitly.",
+        },
         "pm_packages": pm_status,
         "setup_hints": hints,
     }
