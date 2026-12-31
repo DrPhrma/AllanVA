@@ -5,6 +5,21 @@ from nexus import android_actions
 
 
 class AndroidForegroundUITests(unittest.TestCase):
+    def test_app_allowlist_persists_add_and_remove(self):
+        import json
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / ".nexus" / "android_allowed_packages.json"
+            with patch.object(android_actions, "ALLOWLIST_FILE", path), \\
+                 patch.object(android_actions, "ALLOWED_PACKAGES",
+                              set(android_actions.DEFAULT_ALLOWED_PACKAGES)):
+                added = android_actions.manage_app_allowlist("add", "com.example.demo")
+                self.assertTrue(added["ok"])
+                self.assertIn("com.example.demo", json.loads(path.read_text()))
+                self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+                removed = android_actions.manage_app_allowlist("remove", "com.example.demo")
+                self.assertTrue(removed["ok"])
+                self.assertNotIn("com.example.demo", json.loads(path.read_text()))
+
     def test_bounds_parser_validates_and_returns_center(self):
         self.assertEqual(android_actions._bounds_center("[0,0][100,200]"), (50, 100))
         self.assertIsNone(android_actions._bounds_center("[100,0][0,200]"))
