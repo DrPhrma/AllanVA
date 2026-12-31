@@ -37,6 +37,8 @@ The current priority is to complete the Termux runtime before beginning Android 
 - Termux setup helper: installs core Python dependencies and optional local binaries through Termux packages.
 - Security watcher: GitHub workflow ported; local `/security` scan checks repository text files for common credential formats and verifies AllanVA vault permissions. It reports file/line only and never prints matched values.
 - Unit and compile checks: run in GitHub Actions after commits.
+- Workspace coding discovery: bounded project inspection and literal source search are implemented, scoped to the dedicated AllanVA workspace; likely secret files and symlinks are excluded.
+- Coding workflow: the agent is instructed to inspect, search, read relevant files, request approval for focused writes, and run approved Python compile/tests. Git status/diff/log checks remain fixed operations within the workspace.
 
 ## Remaining Termux completion work
 
