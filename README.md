@@ -76,7 +76,12 @@ A registered tool does not prove that the underlying package, companion app, And
 - `/project` inspect the current project inside the dedicated workspace
 - `/check OPERATION` run a fixed workspace diagnostic or code check
 - `/rescan` refresh the phone file index
-- `/voice` listen, transcribe and send the transcript to AllanVA\n- `/voice session [1-20]` run a bounded foreground spoken conversation\n- `/runs` list saved agent runs\n- `/resume RUN_ID` safely resume a saved run without replaying an uncertain tool action\n- `/remind list|add|delete|dispatch` manage local reminders\n- `/browser status|allow|remove` manage the exact-host browser allow-list
+- `/voice` listen, transcribe and send the transcript to AllanVA
+- `/voice session [1-20]` run a bounded foreground spoken conversation
+- `/runs` list saved agent runs
+- `/resume RUN_ID` safely resume a saved run without replaying an uncertain tool action
+- `/remind list|add|delete|dispatch` manage local reminders
+- `/browser status|allow|remove` manage the exact-host browser allow-list
 - `/say TEXT` speak text using Termux:API
 - `/routines` list saved automation routines
 - `/sessions` list saved NEXUS sessions
