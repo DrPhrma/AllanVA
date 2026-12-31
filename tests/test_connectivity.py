@@ -3,6 +3,7 @@ import unittest
 from unittest.mock import patch
 
 from nexus import connectivity
+from allanva.tools import ToolRegistry
 
 
 class ConnectivityTests(unittest.TestCase):
@@ -44,6 +45,13 @@ class ConnectivityTests(unittest.TestCase):
         result = connectivity.open_connectivity_settings({"target": "wifi; rm -rf /"})
         self.assertFalse(result["ok"])
         rish.assert_not_called()
+
+    @patch("nexus.connectivity._rish", side_effect=[("Wi-Fi is enabled", None), ("enabled: true", None)])
+    def test_connectivity_status_is_read_only_in_registry(self, rish):
+        registry = ToolRegistry()
+        result = registry.execute("connectivity_status", "{}")
+        self.assertTrue(result["ok"])
+        rish.assert_called()
 
     @patch("nexus.connectivity._rish")
     def test_settings_does_not_claim_success_when_shizuku_fails(self, rish):
