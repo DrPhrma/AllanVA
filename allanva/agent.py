@@ -254,17 +254,26 @@ class Agent:
         metadata = state.get("metadata") or {}
         current_tool = state.get("current_tool")
         if state["status"] == "tool_started" and current_tool:
-            call_id = str(current_tool.get("id") or "")
-            messages.append({
-                "role": "tool", "tool_call_id": call_id,
-                "content": json.dumps({
-                    "ok": False, "uncertain": True,
-                    "message": "The previous tool action was interrupted after it was marked as started. Its outcome is unknown. It was NOT repeated to avoid duplicate external or destructive effects. Ask the user to verify what happened before proposing a new action."
-                }),
-            })
+            pending = [current_tool] + list(current_tool.get("remaining_calls") or [])
+            for index, item in enumerate(pending):
+                call_id = str(item.get("id") or "")
+                if index == 0:
+                    result = {
+                        "ok": False, "uncertain": True,
+                        "message": "This action was marked as started before the interruption. Its outcome is unknown. It was NOT repeated to avoid duplicate external or destructive effects. Ask the user to verify what happened."
+                    }
+                else:
+                    result = {
+                        "ok": False, "not_executed": True,
+                        "message": "This tool call was pending when the run was interrupted and was not started. It was not executed during resume."
+                    }
+                messages.append({
+                    "role": "tool", "tool_call_id": call_id,
+                    "content": json.dumps(result),
+                })
             messages.append({
                 "role": "system",
-                "content": "A previous tool action has an unknown outcome. Do not repeat it. Explain the uncertainty and ask the user to verify the result. Continue only with safe steps that do not duplicate the uncertain action."
+                "content": "The previous tool action may have completed, while later pending tool calls were not executed. Do not repeat the uncertain action. Explain the uncertainty and ask the user to verify its result before proposing a replacement. Continue only with safe steps."
             })
         elif state["status"] == "tool_started":
             messages.append({
@@ -332,12 +341,7 @@ class Agent:
                 "role": "assistant", "content": message.get("content"),
                 "tool_calls": calls
             })
-            self.memory.save_agent_run(
-                run_id, messages, status="running",
-                metadata={"repair_attempts": repair_attempts,
-                          "repair_limit_reached": sorted(repair_limit_reached)}
-            )
-            for call in calls:
+            for call_index, call in enumerate(calls):
                 call_id = call.get("id", "")
                 function = call.get("function") or {}
                 name = function.get("name", "")
@@ -348,7 +352,22 @@ class Agent:
                 if not isinstance(tool_args, dict):
                     tool_args = {}
                 operation = tool_args.get("operation")
-                current_tool = {"id": call_id, "name": name, "arguments": tool_args}
+                remaining_calls = []
+                for pending_call in calls[call_index + 1:]:
+                    pending_fn = pending_call.get("function") or {}
+                    try:
+                        pending_args = json.loads(pending_fn.get("arguments") or "{}")
+                    except (ValueError, TypeError):
+                        pending_args = {}
+                    remaining_calls.append({
+                        "id": pending_call.get("id", ""),
+                        "name": pending_fn.get("name", ""),
+                        "arguments": pending_args if isinstance(pending_args, dict) else {},
+                    })
+                current_tool = {
+                    "id": call_id, "name": name, "arguments": tool_args,
+                    "remaining_calls": remaining_calls,
+                }
                 self.memory.save_agent_run(
                     run_id, messages, status="tool_started",
                     current_tool=current_tool,
@@ -404,11 +423,6 @@ class Agent:
                 messages.append({
                     "role": "tool", "tool_call_id": call_id, "content": content
                 })
-                self.memory.save_agent_run(
-                    run_id, messages, status="running",
-                    metadata={"repair_attempts": repair_attempts,
-                              "repair_limit_reached": sorted(repair_limit_reached)}
-                )
                 if name == "run_workspace_check" and failed and operation in repairable_checks:
                     attempts = repair_attempts.get(operation, 0)
                     if attempts < 2:
@@ -440,11 +454,39 @@ class Agent:
                                 "files for this check and report the remaining failure honestly."
                             ),
                         })
-                    self.memory.save_agent_run(
-                        run_id, messages, status="running",
-                        metadata={"repair_attempts": repair_attempts,
-                                  "repair_limit_reached": sorted(repair_limit_reached)}
-                    )
+                next_tool = None
+                if call_index + 1 < len(calls):
+                    next_call = calls[call_index + 1]
+                    next_function = next_call.get("function") or {}
+                    try:
+                        next_args = json.loads(next_function.get("arguments") or "{}")
+                    except (ValueError, TypeError):
+                        next_args = {}
+                    next_remaining = []
+                    for pending_call in calls[call_index + 2:]:
+                        pending_fn = pending_call.get("function") or {}
+                        try:
+                            pending_args = json.loads(pending_fn.get("arguments") or "{}")
+                        except (ValueError, TypeError):
+                            pending_args = {}
+                        next_remaining.append({
+                            "id": pending_call.get("id", ""),
+                            "name": pending_fn.get("name", ""),
+                            "arguments": pending_args if isinstance(pending_args, dict) else {},
+                        })
+                    next_tool = {
+                        "id": next_call.get("id", ""),
+                        "name": next_function.get("name", ""),
+                        "arguments": next_args if isinstance(next_args, dict) else {},
+                        "remaining_calls": next_remaining,
+                    }
+                self.memory.save_agent_run(
+                    run_id, messages,
+                    status="tool_started" if next_tool else "running",
+                    current_tool=next_tool,
+                    metadata={"repair_attempts": repair_attempts,
+                              "repair_limit_reached": sorted(repair_limit_reached)}
+                )
         self.memory.save_agent_run(
             run_id, messages, status="paused",
             metadata={"repair_attempts": repair_attempts,
