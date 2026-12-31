@@ -1,5 +1,6 @@
 import json
 import unittest
+from unittest.mock import patch
 
 from nexus import config, router, doctor
 from allanva.tools import ToolRegistry
