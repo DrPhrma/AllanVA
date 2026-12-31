@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "allanva"
-version = "0.7.0"
+version = "0.8.0"
 description = "A BYOK-first, local-first Termux AI assistant with NEXUS capabilities"
 readme = "README.md"
 requires-python = ">=3.10"
