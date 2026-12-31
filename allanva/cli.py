@@ -190,8 +190,7 @@ def main():
     active = active_provider_name(vault, profiles)
     if not profiles:
         print("No AI provider configured yet.")
-        p = getpass.getpass("Vault passphrase to save setup: ")
-        if not setup(vault, p):
+        if not setup(vault, vault_session.get("passphrase", "")):
             return 1
         profiles = provider_profiles(vault)
         active = active_provider_name(vault, profiles)
@@ -394,8 +393,7 @@ def main():
                     print(f"{created} | {name} | {outcome}")
                 continue
             if line == "/setup":
-                p = getpass.getpass("Vault passphrase to save setup: ")
-                if setup(vault, p):
+                if setup(vault, vault_session.get("passphrase", "")):
                     profiles = provider_profiles(vault)
                     active = active_provider_name(vault, profiles)
                     nexus_config.configure_byok(vault["provider"], profiles, active)
@@ -450,6 +448,7 @@ def main():
                 print(f"AI error: {exc}")
     finally:
         memory.close()
+        vault_session.clear()
     return 0
 
 if __name__ == "__main__":
