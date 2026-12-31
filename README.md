@@ -213,6 +213,10 @@ AllanVA now checkpoints multi-step agent runs locally. Use `/runs` to inspect sa
 
 If interruption occurs after a tool is marked as started, AllanVA will **not repeat that action**. It inserts an explicit unknown-outcome result, marks later queued tool calls as not executed, and tells the model to ask you to verify before proposing another action. Each resumed tool action still passes through its normal approval gate.
 
+## Resumable document downloads
+
+The `download_file` tool accepts public HTTPS documents only: PDF, TXT, Markdown, CSV, DOCX, XLSX, PPTX, ODT, ODS and ODP. It validates every redirect, caps files at 80 MiB, stores partials with URL hashes and ETag/Last-Modified validators, resumes with HTTP Range when supported, and reports a SHA-256 checksum. Executables, APKs, archives and media are blocked. Downloads go only into shared phone storage or the NEXUS downloads folder and require approval.
+
 ## Office document text indexing
 
 The document indexer extracts searchable text from PDF, DOCX, XLSX, PPTX, ODT, ODS and ODP files, plus TXT, Markdown and CSV. Spreadsheet values and slide/paragraph text are indexed with size and archive-expansion limits. This is text extraction for search and context, not a full-fidelity office editor or layout-preserving converter. Legacy binary DOC/XLS/PPT formats remain unsupported.
