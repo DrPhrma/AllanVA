@@ -84,5 +84,16 @@ class ReminderCalendarExportTests(unittest.TestCase):
         self.assertEqual(target.read_text(encoding="utf-8"), "pre-existing")
 
 
+    def test_export_includes_more_than_100_reminders_up_to_the_500_limit(self):
+        due = (datetime.now(timezone.utc) + timedelta(days=1)).isoformat()
+        for index in range(125):
+            reminders.add_reminder("Reminder %03d" % index, due)
+        target = self.shared / "bulk.ics"
+        result = reminders.export_reminders_ics(str(target))
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["events"], 125)
+        self.assertEqual(target.read_text(encoding="utf-8").count("BEGIN:VEVENT"), 125)
+
+
 if __name__ == "__main__":
     unittest.main()
