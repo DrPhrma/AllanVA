@@ -6,7 +6,6 @@ import shlex
 from pathlib import Path
 import re
 import signal
-import time
 import xml.etree.ElementTree as ET
 
 DEFAULT_ALLOWED_PACKAGES = {
@@ -184,7 +183,7 @@ def _rish_fixed(command: str, timeout: int = 15) -> dict:
 
 
 def _screen_nodes() -> tuple[list[dict], str | None]:
-    path = "/sdcard/AllanVA-uiautomator.xml"
+    path = "/data/local/tmp/AllanVA-uiautomator.xml"
     dump = _rish_fixed("uiautomator dump " + path, timeout=20)
     if not dump.get("ok"):
         return [], dump.get("stderr") or dump.get("error") or "uiautomator dump failed."
