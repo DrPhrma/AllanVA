@@ -39,14 +39,16 @@ def active_provider_name(vault: dict, profiles: dict | None = None) -> str:
     return requested if requested in available else next(iter(available), "")
 
 PROVIDER_CHOICES = [
-    ("OpenAI", "https://api.openai.com/v1"),
-    ("Groq", "https://api.groq.com/openai/v1"),
-    ("OpenRouter", "https://openrouter.ai/api/v1"),
-    ("Google Gemini", "https://generativelanguage.googleapis.com/v1beta/openai"),
-    ("DeepSeek", "https://api.deepseek.com/v1"),
-    ("Together AI", "https://api.together.xyz/v1"),
-    ("Cerebras", "https://api.cerebras.ai/v1"),
-    ("Custom OpenAI-compatible provider", None),
+    ("OpenAI", "https://api.openai.com/v1", "openai_compat"),
+    ("Groq", "https://api.groq.com/openai/v1", "openai_compat"),
+    ("OpenRouter", "https://openrouter.ai/api/v1", "openai_compat"),
+    ("Gemini (OpenAI-compatible)", "https://generativelanguage.googleapis.com/v1beta/openai", "openai_compat"),
+    ("Gemini (native API)", "https://generativelanguage.googleapis.com/v1beta", "gemini"),
+    ("Anthropic Claude (native API)", "https://api.anthropic.com/v1", "anthropic"),
+    ("DeepSeek", "https://api.deepseek.com/v1", "openai_compat"),
+    ("Together AI", "https://api.together.xyz/v1", "openai_compat"),
+    ("Cerebras", "https://api.cerebras.ai/v1", "openai_compat"),
+    ("Custom OpenAI-compatible provider", None, "openai_compat"),
 ]
 
 
@@ -108,14 +110,14 @@ def recommended_model(models: list[str]) -> str:
 def setup(vault: dict, passphrase: str) -> bool:
     print("\nLet's connect AllanVA to your AI account.")
     print("Choose where you got your API key. You only need to paste the key.")
-    for index, (label, _) in enumerate(PROVIDER_CHOICES, 1):
+    for index, (label, _, _) in enumerate(PROVIDER_CHOICES, 1):
         print(f"  {index}. {label}")
     try:
         choice = input("Choose a provider number: ").strip()
         if not choice.isdigit() or not 1 <= int(choice) <= len(PROVIDER_CHOICES):
             print("Please choose one of the numbers shown.")
             return False
-        provider, preset_url = PROVIDER_CHOICES[int(choice) - 1]
+        provider, preset_url, kind = PROVIDER_CHOICES[int(choice) - 1]
         if preset_url:
             base = preset_url
         else:
@@ -131,7 +133,7 @@ def setup(vault: dict, passphrase: str) -> bool:
 
         print("\nChecking the key and finding available AI models...")
         try:
-            models = discover_models(base, key)
+            models = discover_models(base, key) if kind == "openai_compat" else []
         except ProviderSetupError as exc:
             print(str(exc))
             return False
@@ -155,14 +157,19 @@ def setup(vault: dict, passphrase: str) -> bool:
                 print("Please choose a listed number.")
                 return False
         else:
-            print("AllanVA couldn't list models automatically. This can happen with some providers.")
+            if kind == "anthropic":
+                print("Claude native API selected. Enter the exact model ID enabled for your Anthropic account.")
+            elif kind == "gemini":
+                print("Gemini native API selected. Enter the exact model ID enabled for your Google AI account.")
+            else:
+                print("AllanVA couldn't list models automatically. This can happen with some providers.")
             model = input("Enter the model name shown in your provider account: ").strip()
             if not model:
                 print("No model selected. Nothing was changed.")
                 return False
 
         candidate = dict(vault)
-        profile = {"label": provider, "base_url": base, "model": model, "api_key": key}
+        profile = {"label": provider, "base_url": base, "model": model, "api_key": key, "kind": kind}
         profiles = provider_profiles(candidate)
         slug = provider_slug(provider)
         profiles[slug] = profile
