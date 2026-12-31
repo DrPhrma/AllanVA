@@ -3,6 +3,7 @@ from __future__ import annotations
 import getpass
 import json
 import re
+import httpx
 from urllib.parse import urlparse
 from .security import load_vault, save_vault
 from .memory import Memory
@@ -37,38 +38,138 @@ def active_provider_name(vault: dict, profiles: dict | None = None) -> str:
     requested = str(vault.get("active_provider") or "").strip().lower()
     return requested if requested in available else next(iter(available), "")
 
-def setup(vault: dict, passphrase: str) -> bool:
-    print("\nBYOK setup. No AllanVA developer keys or fallback credentials are used.")
-    provider = input("Provider label (e.g. Groq, OpenAI, compatible endpoint): ").strip()
-    base = input("API base URL (HTTPS, e.g. https://api.groq.com/openai/v1): ").strip()
-    if not valid_base_url(base):
-        print("Rejected: use a valid HTTPS API URL.")
-        return False
-    model = input("Model ID: ").strip()
-    key = getpass.getpass("Provider API key (hidden): ").strip()
-    if not provider or not model or not key:
-        print("Setup cancelled: provider, model and key are required.")
-        return False
-    tavily = getpass.getpass("Tavily API key (hidden, Enter to keep current): ").strip()
-    candidate = dict(vault)
-    profile = {"label": provider, "base_url": base, "model": model, "api_key": key}
-    profiles = provider_profiles(candidate)
-    slug = provider_slug(provider)
-    profiles[slug] = profile
-    candidate["providers"] = profiles
-    candidate["active_provider"] = slug
-    candidate["provider"] = profile
-    if tavily:
-        candidate["tavily_api_key"] = tavily
+PROVIDER_CHOICES = [
+    ("OpenAI", "https://api.openai.com/v1"),
+    ("Groq", "https://api.groq.com/openai/v1"),
+    ("OpenRouter", "https://openrouter.ai/api/v1"),
+    ("Google Gemini", "https://generativelanguage.googleapis.com/v1beta/openai"),
+    ("DeepSeek", "https://api.deepseek.com/v1"),
+    ("Together AI", "https://api.together.xyz/v1"),
+    ("Cerebras", "https://api.cerebras.ai/v1"),
+    ("Custom OpenAI-compatible provider", None),
+]
+
+
+def discover_models(base_url: str, api_key: str) -> list[str]:
+    """Ask the provider for its available model IDs without exposing its key."""
     try:
-        save_vault(candidate, passphrase)
-    except Exception as exc:
-        print(f"Vault update failed. Existing credentials were not changed: {exc}")
+        response = httpx.get(
+            base_url.rstrip("/") + "/models",
+            headers={"Authorization": "Bearer " + api_key},
+            timeout=httpx.Timeout(15.0, connect=8.0),
+            follow_redirects=False,
+        )
+        if response.status_code != 200:
+            return []
+        data = response.json()
+        rows = data.get("data", []) if isinstance(data, dict) else []
+        models = sorted({
+            str(row.get("id", "")).strip()
+            for row in rows
+            if isinstance(row, dict) and isinstance(row.get("id"), str)
+            and row.get("id", "").strip()
+        })
+        return models[:500]
+    except (httpx.HTTPError, ValueError, TypeError):
+        return []
+
+
+def recommended_model(models: list[str]) -> str:
+    """Choose a sensible general-purpose default, never an embedding/audio model."""
+    if not models:
+        return ""
+    excluded = ("embed", "embedding", "moderation", "whisper", "tts", "speech",
+                "rerank", "image", "vision", "audio", "transcribe")
+    candidates = [m for m in models if not any(word in m.lower() for word in excluded)]
+    if not candidates:
+        candidates = list(models)
+    def score(model: str) -> tuple[int, int, str]:
+        name = model.lower()
+        points = 0
+        for word, weight in (("reason", 8), ("thinking", 8), ("opus", 7),
+                             ("sonnet", 6), ("gpt-4", 6), ("gpt-5", 7),
+                             ("70b", 6), ("72b", 6), ("deepseek-r1", 7),
+                             ("deepseek-v3", 6), ("qwen", 3), ("llama-3.3", 5),
+                             ("pro", 2), ("flash", 1), ("mini", -2), ("nano", -3)):
+            if word in name:
+                points += weight
+        return (points, -len(model), model)
+    return max(candidates, key=score)
+
+
+def setup(vault: dict, passphrase: str) -> bool:
+    print("\nLet's connect AllanVA to your AI account.")
+    print("Choose where you got your API key. You only need to paste the key.")
+    for index, (label, _) in enumerate(PROVIDER_CHOICES, 1):
+        print(f"  {index}. {label}")
+    try:
+        choice = input("Choose a provider number: ").strip()
+        if not choice.isdigit() or not 1 <= int(choice) <= len(PROVIDER_CHOICES):
+            print("Please choose one of the numbers shown.")
+            return False
+        provider, preset_url = PROVIDER_CHOICES[int(choice) - 1]
+        if preset_url:
+            base = preset_url
+        else:
+            provider = input("Provider name: ").strip() or "Custom provider"
+            base = input("Provider API address (HTTPS): ").strip()
+        if not valid_base_url(base):
+            print("That address is not valid. Please use the HTTPS address from your provider.")
+            return False
+        key = getpass.getpass("Paste your API key (it will stay hidden): ").strip()
+        if not key:
+            print("No API key entered. Nothing was changed.")
+            return False
+
+        print("\nChecking the key and finding available AI models...")
+        models = discover_models(base, key)
+        if models:
+            suggestion = recommended_model(models)
+            shown = models[:12]
+            if suggestion not in shown:
+                shown[-1] = suggestion
+            shown = list(dict.fromkeys(shown))
+            print("\nModels available on this account:")
+            for index, model_id in enumerate(shown, 1):
+                marker = "  (recommended)" if model_id == suggestion else ""
+                print(f"  {index}. {model_id}{marker}")
+            default_index = shown.index(suggestion) + 1
+            selected = input(f"Choose a model number, or press Enter for recommended ({default_index}): ").strip()
+            if not selected:
+                model = suggestion
+            elif selected.isdigit() and 1 <= int(selected) <= len(shown):
+                model = shown[int(selected) - 1]
+            else:
+                print("Please choose a listed number.")
+                return False
+        else:
+            print("AllanVA couldn't list models automatically. This can happen with some providers.")
+            model = input("Enter the model name shown in your provider account: ").strip()
+            if not model:
+                print("No model selected. Nothing was changed.")
+                return False
+
+        candidate = dict(vault)
+        profile = {"label": provider, "base_url": base, "model": model, "api_key": key}
+        profiles = provider_profiles(candidate)
+        slug = provider_slug(provider)
+        profiles[slug] = profile
+        candidate["providers"] = profiles
+        candidate["active_provider"] = slug
+        candidate["provider"] = profile
+        try:
+            save_vault(candidate, passphrase)
+        except Exception as exc:
+            print(f"Couldn't save the encrypted key. Your previous settings were not changed. {exc}")
+            return False
+        vault.clear()
+        vault.update(candidate)
+        print("\nAll set. Your API key is encrypted on this device and hidden.")
+        print("You can now chat with AllanVA. Provider usage may cost money under your provider's plan.")
+        return True
+    except (EOFError, KeyboardInterrupt):
+        print("\nSetup cancelled. Your existing settings were not changed.")
         return False
-    vault.clear()
-    vault.update(candidate)
-    print(f"Encrypted BYOK profile '{slug}' saved and activated.")
-    return True
 
 
 def approve_action(action: str) -> bool:
@@ -79,7 +180,7 @@ def approve_action(action: str) -> bool:
 
 def main():
     try:
-        vault = load_vault()
+        vault_session = {}\n        vault = load_vault(vault_session)
     except Exception as exc:
         print(f"Vault error: {exc}")
         return 2
