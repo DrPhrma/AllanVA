@@ -53,6 +53,28 @@ class Memory:
         ).fetchall()
         return [{"role": r, "content": c} for r, c in reversed(rows)]
 
+    def search_history(self, query: str, limit: int = 8) -> list[dict]:
+        """Find relevant older conversation turns, excluding the current newest message."""
+        terms = []
+        for token in re.findall(r"[A-Za-z0-9_]{3,}", str(query or "").lower()):
+            if token not in terms:
+                terms.append(token)
+            if len(terms) >= 8:
+                break
+        if not terms:
+            return []
+        clauses = " OR ".join("lower(content) LIKE ?" for _ in terms)
+        params = [f"%{term.replace('%', '')}%" for term in terms]
+        params.append(max(1, min(int(limit or 8), 12)))
+        rows = self.db.execute(
+            "SELECT role, content, created_at FROM messages "
+            "WHERE id < (SELECT COALESCE(MAX(id), 0) FROM messages) "
+            f"AND ({clauses}) ORDER BY id DESC LIMIT ?",
+            params,
+        ).fetchall()
+        return [{"role": role, "content": content[:1800], "created_at": created}
+                for role, content, created in rows]
+
     def record_tool_event(self, tool: str, outcome: str, details: dict):
         self.db.execute(
             "INSERT INTO tool_audit(tool,outcome,details) VALUES(?,?,?)",
