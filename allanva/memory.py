@@ -26,6 +26,17 @@ def _redact_secrets(text: str) -> str:
     return clean
 
 
+def _history_terms(query: str, maximum: int = 12) -> list[str]:
+    """Extract bounded literal terms for safe FTS and LIKE queries."""
+    terms = []
+    for token in re.findall(r"[A-Za-z0-9_]{3,}", str(query or "").lower()):
+        if token not in terms:
+            terms.append(token)
+        if len(terms) >= maximum:
+            break
+    return terms
+
+
 class Memory:
     def __init__(self):
         APP_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -40,7 +51,42 @@ class Memory:
         self.db.execute("""CREATE TABLE IF NOT EXISTS saved_notes (
             id INTEGER PRIMARY KEY, content TEXT NOT NULL,
             created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)""")
+        self._fts_available = self._setup_history_index()
         self.db.commit()
+
+    def _setup_history_index(self) -> bool:
+        """Create a local full-text index, retaining LIKE search as a fallback."""
+        try:
+            existing = self.db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='message_fts'"
+            ).fetchone()
+            self.db.execute(
+                "CREATE VIRTUAL TABLE IF NOT EXISTS message_fts USING "
+                "fts5(role, content, content='messages', content_rowid='id', "
+                "tokenize='porter unicode61')"
+            )
+            self.db.executescript("""
+                CREATE TRIGGER IF NOT EXISTS messages_fts_insert AFTER INSERT ON messages BEGIN
+                    INSERT INTO message_fts(rowid, role, content)
+                    VALUES (new.id, new.role, new.content);
+                END;
+                CREATE TRIGGER IF NOT EXISTS messages_fts_delete AFTER DELETE ON messages BEGIN
+                    INSERT INTO message_fts(message_fts, rowid, role, content)
+                    VALUES ('delete', old.id, old.role, old.content);
+                END;
+                CREATE TRIGGER IF NOT EXISTS messages_fts_update AFTER UPDATE ON messages BEGIN
+                    INSERT INTO message_fts(message_fts, rowid, role, content)
+                    VALUES ('delete', old.id, old.role, old.content);
+                    INSERT INTO message_fts(rowid, role, content)
+                    VALUES (new.id, new.role, new.content);
+                END;
+            """)
+            if not existing:
+                self.db.execute("INSERT INTO message_fts(message_fts) VALUES('rebuild')")
+            return True
+        except sqlite3.OperationalError:
+            # Some Python/SQLite builds omit FTS5. Conversation search remains usable.
+            return False
 
     def add(self, role: str, content: str):
         safe_content = _redact_secrets(str(content))
@@ -54,31 +100,47 @@ class Memory:
         return [{"role": r, "content": c} for r, c in reversed(rows)]
 
     def search_history(self, query: str, limit: int = 8) -> list[dict]:
-        """Find relevant older conversation turns, excluding the current newest message."""
-        terms = []
-        for token in re.findall(r"[A-Za-z0-9_]{3,}", str(query or "").lower()):
-            if token not in terms:
-                terms.append(token)
-            if len(terms) >= 8:
-                break
+        """Rank relevant older turns with FTS5; fall back to bounded LIKE search."""
+        terms = _history_terms(query)
         if not terms:
             return []
+        bounded_limit = max(1, min(int(limit or 8), 12))
+        newest = "(SELECT COALESCE(MAX(id), 0) FROM messages)"
+        if self._fts_available:
+            # Every token is quoted, so user text cannot inject FTS operators.
+            match = " OR ".join('"' + term.replace('"', '""') + '"' for term in terms)
+            try:
+                rows = self.db.execute(
+                    "SELECT m.role, m.content, m.created_at "
+                    "FROM message_fts JOIN messages m ON m.id = message_fts.rowid "
+                    f"WHERE message_fts MATCH ? AND m.id < {newest} "
+                    "ORDER BY bm25(message_fts), m.id DESC LIMIT ?",
+                    (match, bounded_limit),
+                ).fetchall()
+                return [
+                    {"role": role, "content": content[:1800], "created_at": created}
+                    for role, content, created in rows
+                ]
+            except sqlite3.OperationalError:
+                # A damaged or incompatible FTS index must not disable chat memory.
+                self._fts_available = False
+
         clauses = " OR ".join("lower(content) LIKE ?" for _ in terms)
         params = [f"%{term.replace('%', '')}%" for term in terms]
-        params.append(max(1, min(int(limit or 8), 12)))
+        params.append(bounded_limit)
         rows = self.db.execute(
             "SELECT role, content, created_at FROM messages "
-            "WHERE id < (SELECT COALESCE(MAX(id), 0) FROM messages) "
-            f"AND ({clauses}) ORDER BY id DESC LIMIT ?",
+            f"WHERE id < {newest} AND ({clauses}) ORDER BY id DESC LIMIT ?",
             params,
         ).fetchall()
         return [{"role": role, "content": content[:1800], "created_at": created}
                 for role, content, created in rows]
 
     def record_tool_event(self, tool: str, outcome: str, details: dict):
+        safe_details = _redact_secrets(json.dumps(details, ensure_ascii=False))
         self.db.execute(
             "INSERT INTO tool_audit(tool,outcome,details) VALUES(?,?,?)",
-            (tool, outcome, json.dumps(details, ensure_ascii=False)[:4000]),
+            (tool, outcome, safe_details[:4000]),
         )
         self.db.commit()
 

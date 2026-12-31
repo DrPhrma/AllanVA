@@ -5,10 +5,12 @@ on:
     branches:
       - development/termux-agent-core
       - development/nexus-capability-port
+      - "feature/**"
   pull_request:
     branches:
       - main
-  workflow_dispatch:
+      - development/termux-agent-core
+      - development/nexus-capability-port
 
 permissions:
   contents: read

@@ -7,6 +7,7 @@ import platform
 import shutil
 import subprocess
 import sys
+import tempfile
 from datetime import datetime
 from pathlib import Path
 from typing import Callable
@@ -39,6 +40,7 @@ class ToolRegistry:
             "list_workspace": self._list_workspace,
             "read_workspace_file": self._read_workspace_file,
             "write_workspace_file": self._write_workspace_file,
+            "write_workspace_files": self._write_workspace_files,
             "run_workspace_check": self._run_workspace_check,
         }
         self._definitions = [
@@ -55,6 +57,13 @@ class ToolRegistry:
                 "content": {"type": "string"},
                 "overwrite": {"type": "boolean"}
             }, ["path", "content", "overwrite"]),
+            self._tool("write_workspace_files", "Create or replace up to 8 UTF-8 files in one approved workspace operation. Every path is workspace-scoped; all files are validated before approval and writes are rolled back on ordinary errors.", {
+                "files": {"type": "array", "items": {"type": "object",
+                    "properties": {"path": {"type": "string"}, "content": {"type": "string"},
+                                   "overwrite": {"type": "boolean"}},
+                    "required": ["path", "content", "overwrite"],
+                    "additionalProperties": False}}
+            }, ["files"]),
             self._tool("run_workspace_check",
                        "Run one fixed diagnostic or coding check inside the dedicated workspace. No arbitrary commands or arguments are accepted. Python compile and test operations require user approval.",
                        {"operation": {"type": "string", "enum": [
@@ -96,6 +105,7 @@ class ToolRegistry:
             {"name": "list_workspace", "risk": "read_only", "approval": "not_required"},
             {"name": "read_workspace_file", "risk": "read_only", "approval": "not_required"},
             {"name": "write_workspace_file", "risk": "writes_user_file", "approval": "required_each_time"},
+            {"name": "write_workspace_files", "risk": "multi_file_workspace_change", "approval": "required_once_for_batch"},
             {"name": "run_workspace_check", "risk": "fixed_diagnostics_or_code_execution",
              "approval": "required_for_compile_and_tests"},
         ]
@@ -225,6 +235,7 @@ class ToolRegistry:
             "get_local_time": set(), "get_termux_environment": set(),
             "list_workspace": {"path"}, "read_workspace_file": {"path"},
             "write_workspace_file": {"path", "content", "overwrite"},
+            "write_workspace_files": {"files"},
             "run_workspace_check": {"operation"},
         }[name]
         if set(arguments) != expected:
@@ -327,6 +338,135 @@ class ToolRegistry:
             pass
         return {"approved": True, "path": str(target.relative_to(self.workspace)),
                 "bytes_written": len(encoded)}
+
+    def _write_workspace_files(self, args: dict) -> dict:
+        files = args["files"]
+        if not isinstance(files, list) or not files or len(files) > 8:
+            raise ToolError("Provide between 1 and 8 files for a batch write.")
+
+        prepared = []
+        seen = set()
+        total_bytes = 0
+        for entry in files:
+            if not isinstance(entry, dict) or set(entry) != {"path", "content", "overwrite"}:
+                raise ToolError("Each batch item must contain exactly path, content and overwrite.")
+            raw_path, content, overwrite = entry["path"], entry["content"], entry["overwrite"]
+            if not isinstance(content, str) or not isinstance(overwrite, bool):
+                raise ToolError("Each batch item needs UTF-8 text content and a boolean overwrite flag.")
+            encoded = content.encode("utf-8")
+            if len(encoded) > MAX_WRITE_BYTES:
+                raise ToolError(f"Each file must be at most {MAX_WRITE_BYTES} bytes.")
+            total_bytes += len(encoded)
+            if total_bytes > 256 * 1024:
+                raise ToolError("A batch may contain at most 256 KiB in total.")
+            target = self._safe_path(raw_path)
+            key = str(target)
+            if key in seen:
+                raise ToolError("A batch cannot write to the same path more than once.")
+            seen.add(key)
+            exists = target.exists()
+            if target.is_symlink() or (exists and not target.is_file()):
+                raise ToolError("Every batch target must be a regular file or a new file.")
+            if exists and not overwrite:
+                raise ToolError(f"{target.relative_to(self.workspace)} already exists; overwrite must be true.")
+            prepared.append({
+                "raw_path": raw_path, "target": target, "content": encoded,
+                "exists": exists, "overwrite": overwrite,
+            })
+
+        if self.approval_callback is None:
+            raise ToolError("Batch writing is disabled because interactive approval is unavailable.")
+        preview = "\n".join(
+            f"- {item['target'].relative_to(self.workspace)} "
+            f"({len(item['content'])} bytes"
+            f"{', replace' if item['exists'] else ', create'})"
+            for item in prepared
+        )
+        if not self.approval_callback(
+            f"Approve one batch write of {len(prepared)} workspace files "
+            f"({total_bytes} bytes total):\n{preview}"
+        ):
+            return {"approved": False, "cancelled": True,
+                    "message": "User declined. No workspace files were changed."}
+
+        staged = []
+        records = []
+        try:
+            # Create and validate all parent directories only after approval.
+            for item in prepared:
+                item["target"].parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+                target = self._safe_path(item["raw_path"])
+                if target.exists() != item["exists"]:
+                    raise ToolError("A target changed while approval was pending. No files were written.")
+                if target.is_symlink() or (target.exists() and not target.is_file()):
+                    raise ToolError("A target is no longer a regular file. No files were written.")
+                item["target"] = target
+
+                fd, temp_name = tempfile.mkstemp(prefix=".allanva-stage-", dir=str(target.parent))
+                staged_path = Path(temp_name)
+                staged.append((item, staged_path))
+                with os.fdopen(fd, "wb") as handle:
+                    handle.write(item["content"])
+                    handle.flush()
+                os.chmod(staged_path, 0o600)
+
+            # Stage every file first. Existing files are moved aside so ordinary
+            # write failures can restore the previous contents.
+            for item, staged_path in staged:
+                target = item["target"]
+                backup_path = None
+                if item["exists"]:
+                    fd, backup_name = tempfile.mkstemp(prefix=".allanva-backup-", dir=str(target.parent))
+                    os.close(fd)
+                    backup_path = Path(backup_name)
+                    os.replace(target, backup_path)
+                records.append((target, backup_path))
+                os.replace(staged_path, target)
+
+        except Exception as exc:
+            rollback_errors = []
+            for target, backup_path in reversed(records):
+                try:
+                    if target.exists():
+                        target.unlink()
+                    if backup_path is not None and backup_path.exists():
+                        os.replace(backup_path, target)
+                except OSError as rollback_exc:
+                    rollback_errors.append(type(rollback_exc).__name__)
+            for _, staged_path in staged:
+                try:
+                    if staged_path.exists():
+                        staged_path.unlink()
+                except OSError:
+                    pass
+            if rollback_errors:
+                raise ToolError(
+                    "Batch write failed and rollback needs attention: "
+                    + ", ".join(rollback_errors)
+                ) from exc
+            if isinstance(exc, ToolError):
+                raise
+            raise ToolError(f"Batch write failed; previous files were restored: {type(exc).__name__}") from exc
+
+        # Backup cleanup is deliberately outside the rollback-protected block:
+        # a cleanup failure must never trigger a rollback after backups are gone.
+        for _, backup_path in records:
+            if backup_path is not None and backup_path.exists():
+                try:
+                    backup_path.unlink()
+                except OSError:
+                    pass
+
+        return {
+            "approved": True,
+            "files_written": [
+                {"path": str(item["target"].relative_to(self.workspace)),
+                 "bytes_written": len(item["content"])}
+                for item, _ in staged
+            ],
+            "total_bytes": total_bytes,
+            "rolled_back_on_error": True,
+        }
 
     def _run_workspace_check(self, args: dict) -> dict:
         operation = args["operation"]
