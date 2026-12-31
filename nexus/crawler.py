@@ -208,18 +208,23 @@ def _save_pdf(r, folder, hashes):
         return None
     tmp = os.path.join(folder, ".part")
     h = hashlib.sha256()
-    with open(tmp, "wb") as f:
-        f.write(first)
-        h.update(first)
-        size = len(first)
-        for c in it:
-            size += len(c)
-            if size > MAX_PDF:
-                f.close()
-                os.remove(tmp)
-                return {"skipped": "larger than 60 MB"}
-            f.write(c)
-            h.update(c)
+    try:
+        with open(tmp, "wb") as f:
+            f.write(first)
+            h.update(first)
+            size = len(first)
+            for c in it:
+                size += len(c)
+                if size > MAX_PDF:
+                    return {"skipped": "larger than 60 MB"}
+                f.write(c)
+                h.update(c)
+    except KeyboardInterrupt:
+        try:
+            os.remove(tmp)
+        except FileNotFoundError:
+            pass
+        raise
     digest = h.hexdigest()
     if digest in hashes:
         os.remove(tmp)
@@ -412,7 +417,22 @@ def find_pdfs(a):
     a["max_pages"] = max(int(a.get("max_pages") or 0), FLOOR_PAGES)
     a["max_pdfs"] = max(int(a.get("max_pdfs") or 0), FLOOR_PDFS)
     a["max_seconds"] = max(int(a.get("max_seconds") or 0), FLOOR_SECONDS)
-    r = _crawl(a, a.get("seeds") or None)
+    try:
+        r = _crawl(a, a.get("seeds") or None)
+    except KeyboardInterrupt:
+        slug = re.sub(r"[^a-z0-9]+", "_", str(a.get("query") or "").lower()).strip("_")[:50]
+        folder = os.path.join(BASE, slug or "research")
+        partial = os.path.join(folder, ".part")
+        try:
+            os.remove(partial)
+        except FileNotFoundError:
+            pass
+        return {
+            "cancelled": True,
+            "error": "PDF search was cancelled by the user. No further pages were requested.",
+            "folder": folder,
+            "note": "PDFs fully saved before cancellation remain in the folder; incomplete temporary data was removed.",
+        }
     if "found" in r:
         r["found"] = [{"file": os.path.basename(x["file"]),
                        "kb": x["bytes"] // 1024} for x in r["found"]]
