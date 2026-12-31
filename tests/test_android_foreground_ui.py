@@ -1,3 +1,5 @@
+import tempfile
+from pathlib import Path
 import unittest
 from unittest.mock import patch
 
@@ -87,6 +89,35 @@ class AndroidForegroundUITests(unittest.TestCase):
             result = android_actions.press_key({"key": "delete_all"})
         self.assertFalse(result["ok"])
         run.assert_not_called()
+
+
+    def test_shizuku_timeout_terminates_process_group(self):
+        from unittest.mock import Mock
+        import subprocess
+        proc = Mock()
+        proc.pid = 4321
+        proc.communicate.side_effect = [
+            subprocess.TimeoutExpired("rish", 1),
+            ("", "terminated"),
+        ]
+        proc.returncode = -15
+        with patch.object(android_actions.shutil, "which", return_value="/fake/rish"), \
+             patch.object(android_actions.subprocess, "Popen", return_value=proc) as popen, \
+             patch.object(android_actions.os, "killpg") as killpg:
+            result = android_actions._rish_fixed("input keyevent 4", timeout=1)
+        self.assertFalse(result["ok"])
+        self.assertIn("timed out", result["error"])
+        popen.assert_called_once()
+        self.assertTrue(popen.call_args.kwargs["start_new_session"])
+        killpg.assert_called_once()
+
+    def test_inspect_screen_reports_only_visible_nodes(self):
+        nodes = [{"text": "Settings", "password": False}]
+        with patch.object(android_actions, "_screen_nodes", return_value=(nodes, None)):
+            result = android_actions.inspect_screen()
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["count"], 1)
+        self.assertNotIn("secret", str(result))
 
 
 if __name__ == "__main__":
