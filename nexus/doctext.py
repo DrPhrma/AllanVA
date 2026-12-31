@@ -138,7 +138,7 @@ def _office_text(path, ext):
                     value = " ".join("".join(element.itertext()).split())
                     if value:
                         paragraphs.append(value)
-            pieces.append("\\n".join(paragraphs))
+            pieces.append("\n".join(paragraphs))
         else:
             raise ValueError("Unsupported office archive format.")
     return "\n".join(pieces)[:MAX_CHARS]
