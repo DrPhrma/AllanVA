@@ -109,15 +109,12 @@ def _sanitize_agent_run_messages(messages):
                 except (ValueError, TypeError):
                     result = {}
                 if isinstance(result, dict):
-                    def clean_url(value):
-                        if not isinstance(value, str):
-                            return value
-                        return _sanitize_checkpoint_url(value)
-                    if isinstance(result.get("url"), str):
-                        result["url"] = clean_url(result["url"])
-                    for page in result.get("pages") or []:
+                    payload = result.get("result") if isinstance(result.get("result"), dict) else result
+                    if isinstance(payload.get("url"), str):
+                        payload["url"] = _sanitize_checkpoint_url(payload["url"])
+                    for page in payload.get("pages") or []:
                         if isinstance(page, dict) and isinstance(page.get("url"), str):
-                            page["url"] = clean_url(page["url"])
+                            page["url"] = _sanitize_checkpoint_url(page["url"])
                     message["content"] = json.dumps(result, ensure_ascii=False)
     return safe
 
