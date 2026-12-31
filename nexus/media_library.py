@@ -223,7 +223,7 @@ def add_music_to_playlist(args: dict) -> dict:
     try:
         if os.path.exists(temp) or os.path.islink(temp):
             return {"ok": False, "error": "A temporary playlist file already exists. Nothing was changed."}
-        with open(temp, "x", encoding="utf-8", newline="\\n") as handle:
+        with open(temp, "x", encoding="utf-8", newline="\n") as handle:
             handle.write("#EXTM3U\\n")
             for entry in parsed["entries"]:
                 handle.write(f'#EXTINF:-1,{entry["title"]}\\n{entry["path"]}\\n')
