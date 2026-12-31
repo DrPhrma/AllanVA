@@ -160,6 +160,7 @@ class ToolRegistry:
                           "pdf_to_text", "open_file", "open_pdf", "send_notification",
                           "speak_text", "speak_aloud", "listen_speech", "manage_routine",
                           "clipboard", "manage_git", "control_device", "create_music_playlist",
+                          "add_music_to_playlist", "open_connectivity_settings",
                           "browser_navigate", "browser_snapshot", "browser_click",
                           "browser_fill", "browser_press"}:
                 base.append({"name": name, "risk": "code_device_or_external_action",
