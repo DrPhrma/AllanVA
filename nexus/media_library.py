@@ -64,8 +64,11 @@ def scan_music() -> dict:
     root = os.path.realpath(phone.SHARED)
     if not os.path.isdir(root) or not os.access(root, os.R_OK):
         return {"ok": False, "error": "Phone shared storage is unavailable. Run termux-setup-storage and grant access."}
-    music_root = os.path.join(root, "Music")
-    scan_roots = [music_root] if os.path.isdir(music_root) else [root]
+    preferred = ("Music", "Download", "Podcasts", "Audiobooks", "Recordings", "Alarms", "Ringtones")
+    scan_roots = [os.path.join(root, name) for name in preferred
+                  if os.path.isdir(os.path.join(root, name))]
+    if not scan_roots:
+        scan_roots = [root]
     tracks, seen, truncated = [], 0, False
     for scan_root in scan_roots:
         for current, dirs, files in os.walk(scan_root, followlinks=False):
@@ -110,7 +113,9 @@ def _matches(track: dict, query: str, field: str) -> bool:
 
 
 def search_music(args: dict) -> dict:
-    query = str(args.get("query") or "")[:120]
+    query = str(args.get("query") or "").strip()[:120]
+    if not query:
+        return {"ok": False, "error": "Enter a title, artist, album, or genre to search for."}
     field = str(args.get("field") or "all")
     if field not in {"all", "title", "artist", "album", "genre"}:
         return {"ok": False, "error": "field must be all, title, artist, album, or genre."}
