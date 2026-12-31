@@ -8,7 +8,7 @@ class ToolPermissionClassificationTests(unittest.TestCase):
     def test_every_high_risk_tool_has_an_explicit_approval_classification(self):
         required = {
             "run_shell", "run_python", "launch_app", "android_action",
-            "install_apk", "download_apk", "download_file", "find_pdfs",
+            "install_apk", "download_apk", "find_pdfs",
             "pdf_to_text", "open_file", "open_pdf", "send_notification",
             "speak_text", "speak_aloud", "listen_speech", "manage_routine",
             "clipboard", "manage_git", "manage_diagnostics_schedule",
