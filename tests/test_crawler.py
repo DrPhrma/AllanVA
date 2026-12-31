@@ -31,7 +31,7 @@ class CrawlerNetworkSafetyTests(unittest.TestCase):
     def test_robots_policy_is_respected(self):
         class Response:
             status_code = 200
-            text = "User-agent: *\\nDisallow: /private"
+            text = "User-agent: *" + chr(10) + "Disallow: /private"
             def close(self):
                 pass
 
