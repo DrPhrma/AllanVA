@@ -70,6 +70,22 @@ A registered tool does not prove that the underlying package, companion app, And
 
 The AI can also use the wider NEXUS tool collection directly in conversation, including memory, file operations, web research, Git, diagnostics, voice, routines and device integrations. Saved routines can be listed, run, disabled or deleted. Background scheduling is deliberately limited to fixed, read-only local diagnostics and repository secret scanning, not arbitrary user-supplied scripts.
 
+## AI reasoning, context and memory
+
+AllanVA is designed as a general-purpose assistant, not a fixed command menu. Its reasoning quality comes from the BYOK model selected by the user; AllanVA adds the surrounding context and execution layer.
+
+The agent now:
+- Includes the phone's current local date/time and timezone in each request so relative dates can be interpreted against the runtime clock.
+- Keeps a larger recent conversation window for follow-up references and multi-step tasks.
+- Retrieves relevant older conversation excerpts from local SQLite history, rather than relying only on the latest messages.
+- Retrieves relevant long-term NEXUS memories by keyword and includes user-approved AllanVA notes as reference context.
+- Uses explicit reasoning rules for preserving constraints, checking assumptions, handling uncertainty, choosing tools, researching time-sensitive questions and verifying actions.
+- Allows up to eight bounded tool rounds for multi-step tasks before stopping safely.
+
+Memory retrieval is local. Older-history search is bounded keyword retrieval, not perfect semantic recall; it can miss paraphrases or ambiguous references. The current date/time comes from the phone clock and is not proof of the user's physical location. For current information, the configured model must use the available web research tools and evaluate sources. A model's built-in knowledge can still be outdated or vary by provider.
+
+For the strongest reasoning, configure a capable reasoning/general-purpose model that supports OpenAI-compatible chat completions and tool calling. AllanVA does not silently switch models or send prompts to another provider. Provider/model availability, context limits, tool calling quality and costs are controlled by the user's chosen provider.
+
 ## Workspace coding workflow
 
 AllanVA 0.8.0 adds bounded project discovery inside `~/allanva-workspace`:
