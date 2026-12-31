@@ -43,18 +43,7 @@ def _redact_json_value(value):
 
 
 def _sanitize_checkpoint_url(value: str) -> str:
-    try:
-        parsed = urllib.parse.urlsplit(value)
-        host = parsed.hostname or ""
-        if ":" in host and not host.startswith("["):
-            host = "[" + host + "]"
-        port = parsed.port
-        netloc = host + ((":" + str(port)) if port else "")
-        return urllib.parse.urlunsplit(
-            (parsed.scheme, netloc, parsed.path, "", "")
-        )
-    except ValueError:
-        return "[redacted-url]"
+    return "[redacted-url]"
 
 
 def _sanitize_tool_arguments(name: str, arguments) -> dict:
@@ -561,7 +550,7 @@ class Memory:
             self.db.execute(
                 "INSERT INTO agent_runs(run_id,status,messages_json,current_tool_json,metadata_json,last_error) "
                 "VALUES(?,?,?,?,?,?)",
-                (run_id, status, serialized, tool_json, metadata_json, str(last_error)[:500]),
+                (run_id, status, serialized, tool_json, metadata_json, _redact_secrets(str(last_error)[:500])),
             )
         else:
             cur = self.db.execute(
