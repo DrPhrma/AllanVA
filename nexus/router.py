@@ -46,7 +46,7 @@ def provider_configs() -> dict[str, dict]:
     profiles = config.get_byok_profiles()
     return {
         name: {
-            "kind": "openai_compat",
+            "kind": profile.get("kind", "openai_compat"),
             "base_url": profile["base_url"],
             "env_key": "ALLANVA_ENCRYPTED_VAULT",
             "model": profile["model"],
@@ -465,11 +465,9 @@ def _call_gemini(cfg, messages, model, tools, temperature):
     if declarations:
         body["tools"] = declarations
 
-    url = (
-        f"{cfg['base_url']}/models/{model}:generateContent"
-        f"?key={cfg['api_key']}"
-    )
-    res = _post_json(url, body, {})
+    url = f"{cfg['base_url']}/models/{model}:generateContent"
+    # Keep credentials out of URLs, which may be captured by proxy/server logs.
+    res = _post_json(url, body, {"x-goog-api-key": cfg["api_key"]})
 
     parts = (
         (((res.get("candidates") or [{}])[0]).get("content") or {}).get("parts")
