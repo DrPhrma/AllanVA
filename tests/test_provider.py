@@ -30,6 +30,22 @@ class ProviderRetryTests(unittest.TestCase):
         self.assertEqual(post.call_count, 2)
         sleep.assert_called_once_with(0.0)
 
+    def test_records_token_usage_after_successful_compatible_call(self):
+        url = "https://api.example.test/v1/chat/completions"
+        response = httpx.Response(
+            200,
+            json={
+                "choices": [{"message": {"role": "assistant", "content": "ok"}}],
+                "usage": {"prompt_tokens": 12, "completion_tokens": 8, "total_tokens": 20},
+            },
+            request=httpx.Request("POST", url),
+        )
+        with patch("allanva.provider.httpx.post", return_value=response), \
+             patch("nexus.router.record_usage") as record:
+            provider().complete_message([{"role": "user", "content": "hi"}])
+        self.assertEqual(record.call_args.args[:5], ("byok", "test-model", 12, 8, 20))
+        self.assertTrue(record.call_args.args[6])
+
     def test_auth_failure_is_not_retried(self):
         url = "https://api.example.test/v1/chat/completions"
         response = httpx.Response(401, request=httpx.Request("POST", url))
