@@ -36,11 +36,11 @@ def compose_email_draft(args: dict) -> dict:
         body = str(args.get("body") or "")
         if not recipients:
             raise ValueError("At least one valid recipient is required.")
-        if len(subject) > 200 or any(ch in subject for ch in "\r\n"):
-            raise ValueError("Subject must be at most 200 characters and contain no newlines.")
+        if len(subject) > 200 or any(ord(ch) < 32 or ord(ch) == 127 for ch in subject):
+            raise ValueError("Subject must be at most 200 characters and contain no control characters.")
         if len(body) > 8000:
             raise ValueError("Email body exceeds the 8000 character limit.")
-        if any((ord(ch) < 32 and ch not in "\\t\\n\\r") or ord(ch) == 127 for ch in body):
+        if any((ord(ch) < 32 and ch not in "\t\n\r") or ord(ch) == 127 for ch in body):
             raise ValueError("Email body contains unsupported control characters.")
         uri = "mailto:" + ",".join(quote(address, safe="@.") for address in recipients)
         params = []
