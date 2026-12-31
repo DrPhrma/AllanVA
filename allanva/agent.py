@@ -228,30 +228,115 @@ class Agent:
         time_context = (
             "Runtime context: current local date/time is " + local_now.isoformat() +
             "; timezone is " + str(local_now.tzinfo) +
-            ". Use this as the reference for relative dates and freshness. "
+            ". Use this as the reference for relative dates and freshness. " +
             "The device clock/timezone may be wrong, so do not claim it verifies the user's location."
         )
         memory_context = self._memory_context(text)
-        system_context = SYSTEM + "\n\n" + time_context + "\n\nNEXUS capability guidance:\n" + NEXUS_SYSTEM
+        system_context = SYSTEM + "\\n\\n" + time_context + "\\n\\nNEXUS capability guidance:\\n" + NEXUS_SYSTEM
         if memory_context:
-            system_context += "\n\n" + memory_context
+            system_context += "\\n\\n" + memory_context
         messages = [{"role": "system", "content": system_context}] + self.memory.recent(24)
-        repair_attempts = {}
-        repair_limit_reached = set()
+        run_id = self.memory.create_agent_run(messages, metadata={
+            "repair_attempts": {}, "repair_limit_reached": []
+        })
+        return self._run_messages(messages, run_id)
+
+    def resume(self, run_id: str) -> str:
+        state = self.memory.load_agent_run(run_id)
+        if not state:
+            raise ValueError("No saved agent run with that ID.")
+        if state["status"] == "completed":
+            for message in reversed(state["messages"]):
+                if message.get("role") == "assistant" and message.get("content"):
+                    return str(message["content"])
+            return "This agent run is already complete."
+        messages = state["messages"]
+        metadata = state.get("metadata") or {}
+        current_tool = state.get("current_tool")
+        if state["status"] == "tool_started" and current_tool:
+            call_id = str(current_tool.get("id") or "")
+            messages.append({
+                "role": "tool", "tool_call_id": call_id,
+                "content": json.dumps({
+                    "ok": False, "uncertain": True,
+                    "message": "The previous tool action was interrupted after it was marked as started. Its outcome is unknown. It was NOT repeated to avoid duplicate external or destructive effects. Ask the user to verify what happened before proposing a new action."
+                }),
+            })
+            messages.append({
+                "role": "system",
+                "content": "A previous tool action has an unknown outcome. Do not repeat it. Explain the uncertainty and ask the user to verify the result. Continue only with safe steps that do not duplicate the uncertain action."
+            })
+        elif state["status"] == "tool_started":
+            messages.append({
+                "role": "system",
+                "content": "The run was interrupted during a tool action whose details are unavailable. Do not repeat any possibly completed external or destructive action. Ask the user to verify before continuing."
+            })
+        elif state["status"] == "failed" and state.get("last_error"):
+            messages.append({
+                "role": "system",
+                "content": "The previous model request failed with " + str(state["last_error"])[:300] +
+                ". Continue from the saved conversation without claiming the failed request succeeded."
+            })
+        self.memory.save_agent_run(
+            run_id, messages, status="running", metadata=metadata
+        )
+        return self._run_messages(messages, run_id, metadata)
+
+    def _run_messages(self, messages: list[dict], run_id: str,
+                      metadata: dict | None = None) -> str:
+        state = dict(metadata or {})
+        repair_attempts = dict(state.get("repair_attempts") or {})
+        repair_limit_reached = set(state.get("repair_limit_reached") or [])
         repairable_checks = {
             "python_compile", "python_tests", "gradle_build_debug",
             "gradle_test", "gradle_lint",
         }
         for _ in range(8):
-            message = self.client.complete_message(messages, tools=self.tools.definitions)
+            self.memory.save_agent_run(
+                run_id, messages, status="model_call",
+                metadata={"repair_attempts": repair_attempts,
+                          "repair_limit_reached": sorted(repair_limit_reached)}
+            )
+            try:
+                message = self.client.complete_message(
+                    messages, tools=self.tools.definitions
+                )
+            except Exception as exc:
+                self.memory.save_agent_run(
+                    run_id, messages, status="failed",
+                    metadata={"repair_attempts": repair_attempts,
+                              "repair_limit_reached": sorted(repair_limit_reached)},
+                    last_error=type(exc).__name__ + ": " + str(exc)[:350],
+                )
+                raise
             calls = message.get("tool_calls") or []
             if not calls:
                 answer = message.get("content")
                 if not isinstance(answer, str) or not answer.strip():
+                    self.memory.save_agent_run(
+                        run_id, messages, status="failed",
+                        metadata={"repair_attempts": repair_attempts,
+                                  "repair_limit_reached": sorted(repair_limit_reached)},
+                        last_error="Provider returned an empty assistant response.",
+                    )
                     raise RuntimeError("The provider returned an empty assistant response.")
+                messages.append({"role": "assistant", "content": answer})
                 self.memory.add("assistant", answer)
+                self.memory.save_agent_run(
+                    run_id, messages, status="completed",
+                    metadata={"repair_attempts": repair_attempts,
+                              "repair_limit_reached": sorted(repair_limit_reached)}
+                )
                 return answer
-            messages.append({"role": "assistant", "content": message.get("content"), "tool_calls": calls})
+            messages.append({
+                "role": "assistant", "content": message.get("content"),
+                "tool_calls": calls
+            })
+            self.memory.save_agent_run(
+                run_id, messages, status="running",
+                metadata={"repair_attempts": repair_attempts,
+                          "repair_limit_reached": sorted(repair_limit_reached)}
+            )
             for call in calls:
                 call_id = call.get("id", "")
                 function = call.get("function") or {}
@@ -260,23 +345,40 @@ class Agent:
                     tool_args = json.loads(function.get("arguments") or "{}")
                 except (ValueError, TypeError):
                     tool_args = {}
-                operation = tool_args.get("operation") if isinstance(tool_args, dict) else None
+                if not isinstance(tool_args, dict):
+                    tool_args = {}
+                operation = tool_args.get("operation")
+                current_tool = {"id": call_id, "name": name, "arguments": tool_args}
+                self.memory.save_agent_run(
+                    run_id, messages, status="tool_started",
+                    current_tool=current_tool,
+                    metadata={"repair_attempts": repair_attempts,
+                              "repair_limit_reached": sorted(repair_limit_reached)}
+                )
                 try:
-                    if name == "run_workspace_check" and operation in repairable_checks and operation in repair_limit_reached:
+                    if (name == "run_workspace_check"
+                            and operation in repairable_checks
+                            and operation in repair_limit_reached):
                         result = {
                             "success": False,
                             "error": "The two-attempt repair limit for this coding check has been reached. No further check was executed.",
                             "repair_limit_reached": True,
                         }
                     else:
-                        result = self.tools.execute(name, function.get("arguments", "{}"))
+                        result = self.tools.execute(
+                            name, function.get("arguments", "{}")
+                        )
                     failed = isinstance(result, dict) and (
                         bool(result.get("error")) or result.get("ok") is False
                         or bool(result.get("cancelled")) or result.get("success") is False
                     )
                     cancelled = isinstance(result, dict) and bool(result.get("cancelled"))
                     status = "cancelled" if cancelled else ("error" if failed else "success")
-                    audit_details = {"result_keys": sorted(result.keys())[:30]} if isinstance(result, dict) else {"result_type": type(result).__name__}
+                    audit_details = (
+                        {"result_keys": sorted(result.keys())[:30]}
+                        if isinstance(result, dict)
+                        else {"result_type": type(result).__name__}
+                    )
                     if isinstance(result, dict):
                         for key in ("path", "bytes", "returncode", "timed_out", "status"):
                             if key in result:
@@ -284,7 +386,8 @@ class Agent:
                         if result.get("error"):
                             audit_details["error"] = str(result["error"])[:300]
                     self.memory.record_tool_event(name, status, audit_details)
-                    content = json.dumps({"ok": not failed, "result": result}, ensure_ascii=False)
+                    content = json.dumps({"ok": not failed, "result": result},
+                                         ensure_ascii=False)
                     if len(content) > 12000:
                         content = json.dumps({
                             "ok": not failed,
@@ -292,9 +395,20 @@ class Agent:
                             "note": "Tool output was truncated to protect the conversation context."
                         }, ensure_ascii=False)
                 except Exception as exc:
-                    self.memory.record_tool_event(name or "unknown", "error", {"error": str(exc)})
+                    failed = True
+                    result = {"error": str(exc)}
+                    self.memory.record_tool_event(
+                        name or "unknown", "error", {"error": str(exc)}
+                    )
                     content = json.dumps({"ok": False, "error": str(exc)})
-                messages.append({"role": "tool", "tool_call_id": call_id, "content": content})
+                messages.append({
+                    "role": "tool", "tool_call_id": call_id, "content": content
+                })
+                self.memory.save_agent_run(
+                    run_id, messages, status="running",
+                    metadata={"repair_attempts": repair_attempts,
+                              "repair_limit_reached": sorted(repair_limit_reached)}
+                )
                 if name == "run_workspace_check" and failed and operation in repairable_checks:
                     attempts = repair_attempts.get(operation, 0)
                     if attempts < 2:
@@ -326,6 +440,17 @@ class Agent:
                                 "files for this check and report the remaining failure honestly."
                             ),
                         })
+                    self.memory.save_agent_run(
+                        run_id, messages, status="running",
+                        metadata={"repair_attempts": repair_attempts,
+                                  "repair_limit_reached": sorted(repair_limit_reached)}
+                    )
+        self.memory.save_agent_run(
+            run_id, messages, status="paused",
+            metadata={"repair_attempts": repair_attempts,
+                      "repair_limit_reached": sorted(repair_limit_reached)},
+            last_error="Tool-call limit reached after 8 rounds."
+        )
         raise RuntimeError("Tool-call limit reached after 8 rounds. Continue with a narrower next step.")
 
     def plan(self, task: str) -> str:
