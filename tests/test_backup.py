@@ -91,5 +91,21 @@ class BackupTests(unittest.TestCase):
             connection.close()
 
 
+    def test_restore_rejects_oversized_backup_input_before_reading(self):
+        from nexus import backup as backup_module
+        self.backup.write_bytes(b"x" * 20)
+        with patch.object(backup_module, "MAX_BACKUP_BYTES", 10):
+            with self.assertRaisesRegex(BackupError, "192 MiB"):
+                restore_backup(self.backup, self.roots, "a-long-test-password")
+
+    def test_restore_refuses_existing_file_too_large_for_rollback(self):
+        create_backup(self.backup, self.roots, "a-long-test-password")
+        target = self.roots["allanva"] / "vault.bin"
+        with target.open("wb") as handle:
+            handle.truncate(32 * 1024 * 1024 + 1)
+        with self.assertRaisesRegex(BackupError, "rollback size limit"):
+            restore_backup(self.backup, self.roots, "a-long-test-password")
+
+
 if __name__ == "__main__":
     unittest.main()
