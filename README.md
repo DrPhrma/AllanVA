@@ -207,6 +207,18 @@ Browser automation is an optional integration, not a bundled browser. It require
 - Navigation, page reading, clicking, text-field filling and limited keypresses require approval each time. Only allow-listed hostnames and their public-address-validated resources are permitted. Password and file inputs are blocked.
 - A local CDP endpoint must already be configured by the device/browser. Browser connection and action support still require real-device acceptance.
 
+## Local reminders
+
+AllanVA supports local reminders stored in `~/.nexus/reminders.sqlite3`. Add one with a timezone-aware ISO-8601 timestamp:
+
+```text
+/remind add "Revise maths" | 2027-01-02T09:00:00+05:30
+/remind list
+/remind delete 1
+```
+
+The fixed Termux JobScheduler task polls every 15 minutes and posts due reminders through Termux:API. This is best-effort delivery, not an exact alarm; Android battery restrictions, force-stop or missing Termux:API permissions can delay or prevent notifications. Failed deliveries remain pending for retry. Adding/deleting reminders through the AI requires approval.
+
 ## Local data
 
 AllanVA's encrypted vault and conversation history remain under `~/.allanva`. NEXUS compatibility indexes, logs, memory and session data remain under `~/.nexus`. No old NEXUS plaintext API key is imported. These local data directories are ignored by Git.
