@@ -35,6 +35,22 @@ class MemoryNotesTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.memory.add_note("x" * 2001)
 
+    def test_search_history_retrieves_relevant_older_turns(self):
+        self.memory.add("user", "We chose the AllanVA Termux branch for the assistant project.")
+        self.memory.add("assistant", "The Termux-first plan keeps the Android APK deferred.")
+        self.memory.add("user", "What is the weather today?")
+        found = self.memory.search_history("AllanVA Termux assistant", limit=5)
+        self.assertTrue(found)
+        self.assertIn("AllanVA", found[0]["content"])
+        self.assertNotIn("weather today", " ".join(item["content"] for item in found))
+
+    def test_search_history_is_bounded_and_ignores_short_queries(self):
+        self.assertEqual(self.memory.search_history("a to"), [])
+        for i in range(20):
+            self.memory.add("user", f"Project AllanVA milestone number {i}")
+        found = self.memory.search_history("AllanVA milestone", limit=100)
+        self.assertLessEqual(len(found), 12)
+
     def test_notes_reject_secrets(self):
         with self.assertRaisesRegex(ValueError, "cannot contain"):
             self.memory.add_note("api_key=gsk_" + "A" * 28)
