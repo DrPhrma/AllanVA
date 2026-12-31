@@ -52,6 +52,8 @@ def _sanitize_tool_arguments(name: str, arguments) -> dict:
         return {"to": ["[redacted]"], "cc": [], "subject": "[redacted]", "body": "[redacted]"}
     if name == "type_text":
         return {"text": "[redacted]"}
+    if name == "search_chat_export":
+        return {"query": "[redacted]", "path": "[redacted]"}
     if name == "browser_fill":
         if "value" in safe:
             safe["value"] = "[redacted]"
