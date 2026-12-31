@@ -38,6 +38,51 @@ class NexusByokTests(unittest.TestCase):
         config.set_active_byok("openai")
         self.assertEqual(router.get_active_provider(), ("openai", []))
 
+    def test_native_profile_kinds_survive_encrypted_vault_bridge(self):
+        profiles = {
+            "claude": {"label": "Claude", "base_url": "https://api.anthropic.com/v1",
+                       "model": "claude-test", "api_key": "claude-test-key",
+                       "kind": "anthropic"},
+            "gemini": {"label": "Gemini", "base_url": "https://generativelanguage.googleapis.com/v1beta",
+                       "model": "gemini-test", "api_key": "gemini-test-key",
+                       "kind": "gemini"},
+        }
+        config.configure_byok(profiles["claude"], profiles, "claude")
+        cfgs = router.provider_configs()
+        self.assertEqual(cfgs["claude"]["kind"], "anthropic")
+        self.assertEqual(cfgs["gemini"]["kind"], "gemini")
+        self.assertEqual(config.get_byok_config()["kind"], "anthropic")
+        config.set_active_byok("gemini")
+        self.assertEqual(config.get_byok_config()["kind"], "gemini")
+
+    def test_router_dispatches_native_profiles_without_fallback(self):
+        profiles = {
+            "claude": {"label": "Claude", "base_url": "https://api.anthropic.com/v1",
+                       "model": "claude-test", "api_key": "claude-test-key",
+                       "kind": "anthropic"},
+            "gemini": {"label": "Gemini", "base_url": "https://generativelanguage.googleapis.com/v1beta",
+                       "model": "gemini-test", "api_key": "gemini-test-key",
+                       "kind": "gemini"},
+        }
+        config.configure_byok(profiles["claude"], profiles, "claude")
+        with patch("nexus.router._call_anthropic", return_value=(
+            {"role": "assistant", "content": "claude-native"}, {}
+        )) as anthropic, patch("nexus.router.record_usage"):
+            result = router.route_chat([{"role": "user", "content": "hello"}],
+                                       allow_fallback=False)
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["message"]["content"], "claude-native")
+        anthropic.assert_called_once()
+        config.set_active_byok("gemini")
+        with patch("nexus.router._call_gemini", return_value=(
+            {"role": "assistant", "content": "gemini-native"}, {}
+        )) as gemini, patch("nexus.router.record_usage"):
+            result = router.route_chat([{"role": "user", "content": "hello"}],
+                                       allow_fallback=False)
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["message"]["content"], "gemini-native")
+        gemini.assert_called_once()
+
     def test_tool_registry_loads_nexus_capabilities(self):
         registry = ToolRegistry(approval_callback=lambda _: False)
         names = {item["function"]["name"] for item in registry.definitions}
