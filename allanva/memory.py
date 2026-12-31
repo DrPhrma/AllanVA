@@ -305,12 +305,35 @@ class Memory:
             "SELECT key,value FROM memory_settings WHERE key IN "
             "('embeddings_enabled','embedding_model','embedding_provider')"
         ).fetchall())
-        count = self.db.execute("SELECT COUNT(*) FROM message_embeddings").fetchone()[0]
+        provider = rows.get("embedding_provider", "")
+        model = rows.get("embedding_model", "")
+        total = self.db.execute("SELECT COUNT(*) FROM message_embeddings").fetchone()[0]
+        if provider and model:
+            count = self.db.execute(
+                "SELECT COUNT(*) FROM message_embeddings WHERE provider=? AND model=?",
+                (provider, model),
+            ).fetchone()[0]
+            cutoff = self.db.execute(
+                "SELECT id FROM messages ORDER BY id DESC LIMIT 1 OFFSET 23"
+            ).fetchone()
+            pending = 0
+            if cutoff:
+                pending = self.db.execute(
+                    "SELECT COUNT(*) FROM messages m WHERE m.id<? AND NOT EXISTS "
+                    "(SELECT 1 FROM message_embeddings e WHERE e.message_id=m.id "
+                    "AND e.provider=? AND e.model=?)",
+                    (int(cutoff[0]), provider, model),
+                ).fetchone()[0]
+        else:
+            count = 0
+            pending = 0
         return {
             "enabled": rows.get("embeddings_enabled") == "1",
-            "model": rows.get("embedding_model", ""),
-            "provider": rows.get("embedding_provider", ""),
+            "model": model,
+            "provider": provider,
             "indexed_messages": int(count),
+            "pending_messages": int(pending),
+            "total_indexed_messages": int(total),
             "privacy": "When enabled, older redacted conversation turns and each search query are sent to the configured embedding provider.",
         }
 
