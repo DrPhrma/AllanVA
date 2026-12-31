@@ -5,6 +5,7 @@ AllanVA is a BYOK-first, local-first personal AI assistant for Termux on Android
 ## Core principles
 
 - Bring your own AI provider key. No developer-owned keys, hidden fallback credentials or hosted backend.
+- Native Anthropic Claude and Google Gemini APIs are supported alongside OpenAI-compatible endpoints. Local OpenAI-compatible servers may use HTTP only on localhost/loopback addresses.
 - The provider key is stored in AllanVA's encrypted local vault. NEXUS compatibility modules receive it in memory only.
 - AllanVA is the single supported entry point: `python -m allanva` or `allanva`. `python -m nexus` forwards to AllanVA.
 - File changes use NEXUS's on-screen confirmation gates. Shell and Python execution require a separate AllanVA approval for every run.
@@ -35,7 +36,7 @@ The original NEXUS modules are preserved under `nexus/` and registered with Alla
 - Photo indexing and optional image/vision analysis.
 - Termux and Android diagnostics, device capability checks, app discovery and consented app actions.
 - Shell and Python execution, Git operations, coding checks and JSON/text utilities.
-- Persistent memory, notes, sessions, task plans, routines and briefings.
+- Persistent memory, notes, sessions, task plans, routines and briefings, including rolling conversation summaries. Conversation retrieval remains lexical/FTS-based rather than embedding-based.
 - Optional voice input/output and Termux:API integrations.
 - Security checks and diagnostic helpers.
 
@@ -47,6 +48,9 @@ A registered tool does not prove that the underlying package, companion app, And
 - `/setup` add or change an AI API key with the guided provider menu
 - `/provider` show the active provider and model without exposing keys
 - `/provider switch LABEL` switch the active encrypted profile
+- `/provider validate` check the active key and selected model through the provider's model-list API when available
+- `/provider limit TOKENS` set a daily token cap for the active profile (0 = unlimited)
+- `/usage` show today's token usage and all-time usage totals
 - `/status` show runtime and capability registration status
 - `/doctor` run local diagnostics
 - `/security` scan AllanVA source files for likely hardcoded credentials and check local vault permissions
@@ -67,6 +71,8 @@ A registered tool does not prove that the underlying package, companion app, And
 - `/memory`, `/remember TEXT`, `/forget ID` manage AllanVA notes
 - `/clear` clear AllanVA conversation history after confirmation
 - `/exit` quit
+
+The full original super-prompt capability matrix is tracked in [docs/SUPER_PROMPT_CAPABILITY_MATRIX.md](docs/SUPER_PROMPT_CAPABILITY_MATRIX.md). The Termux-first implementation plan is in [docs/TERMUX_ROADMAP.md](docs/TERMUX_ROADMAP.md).
 
 The AI can also use the wider NEXUS tool collection directly in conversation, including memory, file operations, web research, Git, diagnostics, voice, routines and device integrations. Saved routines can be listed, run, disabled or deleted. Background scheduling is deliberately limited to fixed, read-only local diagnostics and repository secret scanning, not arbitrary user-supplied scripts.
 
