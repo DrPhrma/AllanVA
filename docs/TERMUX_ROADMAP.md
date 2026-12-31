@@ -70,7 +70,7 @@ These are product targets, not a claim that every provider integration already e
 1. Add true semantic/vector memory retrieval. Current FTS5 retrieval and rolling summaries improve continuity but do not understand paraphrases through embeddings.
 2. Review and harden every NEXUS tool's argument validation, permission classification and audit handling; test each integration boundary.
 3. Add cooperative cancellation for long-running shell, Python, OCR, crawler and agent tasks. Current timeouts are bounded but do not provide end-to-end cancellation.
-4. Add persistent coding checkpoints and an approval-gated restore path, then build a bounded repair controller that can diagnose failed checks and propose a new patch without bypassing approval.
+4. Build a bounded repair controller that can diagnose failed checks and propose a new patch without bypassing approval. Persistent pre-edit checkpoints and conflict-checked, approval-gated restore are implemented.
 5. Add real browser automation only where a supported browser/driver is installed and the user has explicitly enabled it. Current web research and page reading are not browser UI automation.
 6. Complete backup/restore verification, optional dependency diagnostics and documentation for provider-specific limitations.
 7. Run the full acceptance suite on an actual Termux Android device, including native Claude/Gemini, loopback local models, Shizuku, Termux:API, storage permissions, OCR, voice and scheduled diagnostics.
