@@ -12,6 +12,7 @@ import os
 import re
 import shutil
 import zipfile
+import zlib
 from pathlib import Path
 from urllib.parse import urljoin, urlparse
 import requests
@@ -177,7 +178,7 @@ def _validate_document(path: Path, extension: str) -> None:
                     info = archive.getinfo("mimetype") if "mimetype" in names else None
                     if not info or info.file_size > 256 or archive.read(info).decode("ascii", "replace") != mimetype:
                         raise DownloadError("OpenDocument file has an invalid mimetype declaration.")
-        except (zipfile.BadZipFile, OSError, KeyError) as exc:
+        except (zipfile.BadZipFile, OSError, KeyError, RuntimeError, EOFError, zlib.error) as exc:
             raise DownloadError("Downloaded file is not a valid office document container.") from exc
         return
     if extension not in {".txt", ".md", ".csv"}:
