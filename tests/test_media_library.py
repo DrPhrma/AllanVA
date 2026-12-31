@@ -106,6 +106,49 @@ class MediaLibraryTests(unittest.TestCase):
         self.assertEqual(media_library.list_music_playlists({})["count"], 1)
 
     @patch("nexus.media_library.fo._gate", return_value=None)
+    def test_add_music_appends_new_tracks_without_duplicates(self, gate):
+        created = media_library.create_music_playlist({
+            "query": "Sample Track", "field": "title", "name": "Append Mix"
+        })
+        self.assertTrue(created["ok"])
+        second = os.path.join(self.music, "Another Artist - Second Track.mp3")
+        with open(second, "wb") as handle:
+            handle.write(b"fake audio")
+        result = media_library.add_music_to_playlist({
+            "name": "Append Mix", "query": "Second Track", "field": "title"
+        })
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["added"], 1)
+        again = media_library.add_music_to_playlist({
+            "name": "Append Mix", "query": "Second Track", "field": "title"
+        })
+        self.assertEqual(again["added"], 0)
+        parsed = media_library._read_playlist(created["playlist"], os.path.realpath(self.temp.name))
+        self.assertEqual(parsed["count"], 2)
+
+    @patch("nexus.media_library.fo._gate", return_value={"cancelled": True})
+    def test_declined_append_leaves_playlist_unchanged(self, gate):
+        created = media_library.create_music_playlist({
+            "query": "Sample Track", "field": "title", "name": "Decline Mix"
+        })
+        second = os.path.join(self.music, "Second Track.mp3")
+        with open(second, "wb") as handle:
+            handle.write(b"audio")
+        before = open(created["playlist"], encoding="utf-8").read()
+        result = media_library.add_music_to_playlist({
+            "name": "Decline Mix", "query": "Second Track", "field": "title"
+        })
+        self.assertTrue(result["cancelled"])
+        self.assertEqual(open(created["playlist"], encoding="utf-8").read(), before)
+
+    def test_playlist_append_requires_registry_approval(self):
+        seen = []
+        registry = ToolRegistry(approval_callback=lambda action: seen.append(action) or False)
+        result = registry.execute("add_music_to_playlist", '{"name":"Mix","query":"artist"}')
+        self.assertTrue(result["cancelled"])
+        self.assertIn("add_music_to_playlist", seen[0])
+
+    @patch("nexus.media_library.fo._gate", return_value=None)
     def test_existing_playlist_is_never_overwritten(self, gate):
         directory = os.path.join(self.music, media_library.PLAYLIST_DIRNAME)
         os.makedirs(directory)
