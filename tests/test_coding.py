@@ -59,6 +59,13 @@ class ProjectInspectionTests(unittest.TestCase):
         result = search_project(self.root, "needle")
         self.assertEqual(result["matches"], [])
 
+    def test_search_does_not_read_sensitive_files(self):
+        (self.root / ".env").write_text("needle\n", encoding="utf-8")
+        (self.root / "credentials.json").write_text("needle\n", encoding="utf-8")
+        (self.root / "private.pem").write_text("needle\n", encoding="utf-8")
+        result = search_project(self.root, "needle")
+        self.assertEqual(result["matches"], [])
+
     def test_result_limit_is_bounded(self):
         for number in range(5):
             (self.root / f"match{number}.txt").write_text("needle\n", encoding="utf-8")
