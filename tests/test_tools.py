@@ -20,9 +20,15 @@ class ToolRegistryTests(unittest.TestCase):
         names = [item["function"]["name"] for item in self.registry.definitions]
         expected = {"get_local_time", "get_termux_environment", "list_workspace",
                     "read_workspace_file", "write_workspace_file",
-                    "run_workspace_check", "search_files", "read_pdf", "run_shell"}
+                    "run_workspace_check", "inspect_project", "search_project", "search_files", "read_pdf", "run_shell"}
         self.assertTrue(expected.issubset(set(names)))
         self.assertEqual(len(names), len(set(names)))
+
+    def test_project_discovery_tools_are_read_only(self):
+        descriptions = {item["name"]: item for item in self.registry.descriptions}
+        for name in ("inspect_project", "search_project"):
+            self.assertEqual(descriptions[name]["approval"], "not_required")
+            self.assertEqual(descriptions[name]["risk"], "read_only_workspace_code")
 
     def test_local_time_returns_timezone_aware_value(self):
         result = self.call_tool("get_local_time", {})
