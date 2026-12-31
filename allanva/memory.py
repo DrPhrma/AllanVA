@@ -5,6 +5,7 @@ import math
 import os
 import re
 import sqlite3
+import unicodedata
 from .security import APP_DIR
 
 DB = APP_DIR / "memory.sqlite3"
@@ -608,11 +609,16 @@ class Memory:
         ).fetchall()
 
     def add_note(self, content: str) -> int:
-        clean = content.strip()
+        clean = str(content or "").strip()
         if not clean or len(clean) > 2000:
             raise ValueError("A memory note must contain 1 to 2000 characters.")
         if _contains_secret(clean):
             raise ValueError("Memory notes cannot contain API keys, passwords or tokens.")
+        normalized = " ".join(unicodedata.normalize("NFKC", clean).casefold().split())
+        for note_id, existing in self.db.execute("SELECT id,content FROM saved_notes"):
+            previous = " ".join(unicodedata.normalize("NFKC", existing).casefold().split())
+            if previous == normalized:
+                raise ValueError("An equivalent memory note already exists as #" + str(note_id) + ".")
         cursor = self.db.execute("INSERT INTO saved_notes(content) VALUES(?)", (clean,))
         self.db.commit()
         return int(cursor.lastrowid)
