@@ -141,5 +141,12 @@ class MemoryNotesTests(unittest.TestCase):
         self.assertIn("[REDACTED]", stored)
 
 
+    def test_saved_notes_reject_unicode_and_whitespace_normalized_duplicates(self):
+        note_id = self.memory.add_note("  Project   architecture uses SQLite  ")
+        with self.assertRaisesRegex(ValueError, "already exists as #" + str(note_id)):
+            self.memory.add_note("project architecture uses sqlite")
+        self.assertEqual(len(self.memory.saved_notes()), 1)
+
+
 if __name__ == "__main__":
     unittest.main()
