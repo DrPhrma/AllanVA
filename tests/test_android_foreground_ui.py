@@ -42,7 +42,7 @@ class AndroidForegroundUITests(unittest.TestCase):
         self.assertEqual(nodes[1]["text"], "")
         self.assertTrue(nodes[1]["password"])
         self.assertNotIn("hidden-secret", str(nodes))
-        self.assertIn("rm -f /sdcard/AllanVA-uiautomator.xml", run.call_args_list[-1].args[0])
+        self.assertIn("rm -f /data/local/tmp/AllanVA-uiautomator.xml", run.call_args_list[-1].args[0])
 
     def test_ambiguous_tap_requires_match_index(self):
         nodes = [
