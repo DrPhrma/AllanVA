@@ -67,7 +67,7 @@ class AndroidForegroundUITests(unittest.TestCase):
         self.assertTrue(result["ok"])
         self.assertEqual(result["characters"], len(value))
         self.assertNotIn(value, str(result))
-        self.assertEqual(run.call_args.args[0], "input text 'hello;%srm -rf /'")
+        self.assertEqual(run.call_args.args[0], "input text 'hello;%srm%s-rf%s/'")
 
     def test_unsupported_key_is_rejected(self):
         with patch.object(android_actions, "_rish_fixed") as run:
