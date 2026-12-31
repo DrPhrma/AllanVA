@@ -145,7 +145,6 @@ def create_music_playlist(args: dict) -> dict:
         matches = matches[:500]
     shared = os.path.realpath(phone.SHARED)
     playlist_dir = os.path.join(shared, "Music", PLAYLIST_DIRNAME)
-    os.makedirs(playlist_dir, exist_ok=True)
     target = os.path.join(playlist_dir, safe_name + ".m3u8")
     if os.path.exists(target):
         return {"ok": False, "error": "A playlist with that name already exists. Choose another name; existing playlists are never overwritten."}
@@ -158,6 +157,7 @@ def create_music_playlist(args: dict) -> dict:
     if stop:
         return stop
     try:
+        os.makedirs(playlist_dir, exist_ok=True)
         with open(target, "x", encoding="utf-8", newline="\\n") as handle:
             handle.write("#EXTM3U\\n")
             for track in matches:
