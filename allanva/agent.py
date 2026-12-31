@@ -190,6 +190,11 @@ class Agent:
         if memory_context:
             system_context += "\n\n" + memory_context
         messages = [{"role": "system", "content": system_context}] + self.memory.recent(24)
+        repair_attempts = 0
+        repairable_checks = {
+            "python_compile", "python_tests", "gradle_build_debug",
+            "gradle_test", "gradle_lint",
+        }
         for _ in range(8):
             message = self.client.complete_message(messages, tools=self.tools.definitions)
             calls = message.get("tool_calls") or []
@@ -231,6 +236,32 @@ class Agent:
                     self.memory.record_tool_event(name or "unknown", "error", {"error": str(exc)})
                     content = json.dumps({"ok": False, "error": str(exc)})
                 messages.append({"role": "tool", "tool_call_id": call_id, "content": content})
+                if name == "run_workspace_check" and failed:
+                    try:
+                        operation = json.loads(function.get("arguments") or "{}").get("operation")
+                    except (ValueError, TypeError, AttributeError):
+                        operation = None
+                    if operation in repairable_checks:
+                        if repair_attempts < 2:
+                            repair_attempts += 1
+                            messages.append({
+                                "role": "system",
+                                "content": (
+                                    f"The approved {operation} check failed. This is bounded repair attempt "
+                                    f"{repair_attempts} of 2. Diagnose the actual output, inspect relevant files, "
+                                    "propose the smallest safe fix using approval-gated workspace writes, then "
+                                    "rerun the same fixed check. Do not bypass approval or claim success without "
+                                    "a passing result."
+                                ),
+                            })
+                        else:
+                            messages.append({
+                                "role": "system",
+                                "content": (
+                                    f"The {operation} check has failed after two repair attempts. Stop modifying "
+                                    "files for this check and report the remaining failure and evidence honestly."
+                                ),
+                            })
         raise RuntimeError("Tool-call limit reached after 8 rounds. Continue with a narrower next step.")
 
     def plan(self, task: str) -> str:
