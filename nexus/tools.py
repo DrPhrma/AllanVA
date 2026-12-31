@@ -404,3 +404,11 @@ try:
     TOOLS.update(_nexus_downloads.TOOLS)
 except Exception as _downloads_error:
     print("Document download registration failed:", _downloads_error)
+
+# ALLANVA_USER_REVIEWED_EMAIL_DRAFTS
+try:
+    from nexus import communications as _nexus_communications
+    SCHEMAS.extend(_nexus_communications.SCHEMAS)
+    TOOLS.update(_nexus_communications.TOOLS)
+except Exception as _communications_error:
+    print("Email draft registration failed:", _communications_error)
