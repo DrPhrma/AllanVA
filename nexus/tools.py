@@ -388,3 +388,11 @@ try:
     TOOLS.update(_nexus_browser.TOOLS)
 except Exception as _browser_error:
     print("Browser automation registration failed:", _browser_error)
+
+# ALLANVA_LOCAL_REMINDERS
+try:
+    from nexus import reminders as _nexus_reminders
+    SCHEMAS.extend(_nexus_reminders.SCHEMAS)
+    TOOLS.update(_nexus_reminders.TOOLS)
+except Exception as _reminders_error:
+    print("Local reminders registration failed:", _reminders_error)
