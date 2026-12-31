@@ -35,6 +35,8 @@ The current priority is to complete the Termux runtime before beginning Android 
 - Routine lifecycle: save, list, run, disable and delete; deleting a routine preserves its execution history.
 - Background automation: Termux JobScheduler integration for fixed read-only diagnostics plus the local repository secret/permission scan. Arbitrary shell/Python routines are not scheduled unattended.
 - Termux setup helper: installs core Python dependencies and optional local binaries through Termux packages.
+- Shizuku setup: `shizuku_setup_guide` explains pairing, service startup and Termux `rish` installation; `verify_shizuku_access` performs an explicit live authorization check. Android app package operations use `rish` when present.
+- Basic device controls: `control_device` supports audio volume up/down/set, screen brightness and flashlight via Termux:API, with interactive approval on every change and bounded inputs. Capability detection checks the required commands.
 - Security watcher: GitHub workflow ported; local `/security` scan checks repository text files for common credential formats and verifies AllanVA vault permissions. It reports file/line only and never prints matched values.
 - Unit and compile checks: run in GitHub Actions after commits.
 - Workspace coding discovery: bounded project inspection and literal source search are implemented, scoped to the dedicated AllanVA workspace; likely secret files and symlinks are excluded.
