@@ -380,3 +380,11 @@ try:
     TOOLS.update(_nexus_connectivity.TOOLS)
 except Exception:
     pass
+
+# ALLANVA_ALLOWLISTED_BROWSER_AUTOMATION
+try:
+    from nexus import browser as _nexus_browser
+    SCHEMAS.extend(_nexus_browser.SCHEMAS)
+    TOOLS.update(_nexus_browser.TOOLS)
+except Exception as _browser_error:
+    print("Browser automation registration failed:", _browser_error)
