@@ -35,7 +35,7 @@ The current priority is to complete the Termux runtime before beginning Android 
 - Tool registry: AllanVA and NEXUS tools are exposed together.
 - File management: NEXUS allowed-root and confirmation gates are retained.
 - Shell/Python execution: available through NEXUS with an additional AllanVA per-action approval.
-- Local memory: AllanVA notes plus NEXUS reference memory are included in agent context. Older conversation turns are progressively summarised by the active BYOK model and stored locally; the latest 24 messages remain verbatim. Clearing chat history also clears its rolling summary. Retrieval is still FTS5/keyword based, not embedding/vector semantic search.
+- Local memory: AllanVA notes plus NEXUS reference memory are included in agent context. Older conversation turns are progressively summarised by the active BYOK model and stored locally; the latest 24 messages remain verbatim. When FTS5 finds no history match, the active BYOK model can select relevant paraphrase matches from a bounded set of older turns. Clearing chat history also clears its rolling summary. There is no persistent embedding/vector index yet.
 - CLI: setup, provider status, diagnostics, briefing, search, planning, tools, workspace checks, file-index rescan, voice input, speech output, routines, sessions and scheduled-diagnostics commands.
 - Routine lifecycle: save, edit, list, run, inspect bounded execution history, disable and delete; deleting a routine preserves its execution history. Execution still uses the existing per-action shell/Python approval path.
 - Background automation: Termux JobScheduler integration for fixed read-only diagnostics plus the local repository secret/permission scan. Arbitrary shell/Python routines are not scheduled unattended.
@@ -67,9 +67,9 @@ These are product targets, not a claim that every provider integration already e
 
 ## Remaining Termux completion work
 
-1. Add true semantic/vector memory retrieval. Current FTS5 retrieval and rolling summaries improve continuity but do not understand paraphrases through embeddings.
+1. Add an optional persistent embedding/vector index for lower-latency semantic retrieval. A BYOK model-assisted paraphrase fallback now runs when FTS5 returns no match, while FTS5 remains the default low-cost path.
 2. Review and harden every NEXUS tool's argument validation, permission classification and audit handling; test each integration boundary.
-3. Add cooperative cancellation for long-running shell, Python, OCR, crawler and agent tasks. Current timeouts are bounded but do not provide end-to-end cancellation.
+3. Extend cooperative cancellation beyond shell/Python to OCR, crawler and long agent tasks. Shell/Python now run in separate process groups and terminate child processes on timeout or Ctrl-C; other integrations still need equivalent cancellation.
 4. Build a bounded repair controller that can diagnose failed checks and propose a new patch without bypassing approval. Persistent pre-edit checkpoints and conflict-checked, approval-gated restore are implemented.
 5. Add real browser automation only where a supported browser/driver is installed and the user has explicitly enabled it. Current web research and page reading are not browser UI automation.
 6. Complete backup/restore verification, optional dependency diagnostics and documentation for provider-specific limitations.
