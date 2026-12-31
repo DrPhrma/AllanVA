@@ -17,7 +17,7 @@ class EmailDraftComposerTests(unittest.TestCase):
                 "subject": "Project update", "body": body,
             })
         self.assertTrue(result["ok"])
-        self.assertIn("send it yourself", result["note"].lower())
+        self.assertIn("press send yourself", result["note"].lower())
         self.assertNotIn(body, str(result))
         command = run.call_args.args[0]
         parsed = urlparse(command[1])
