@@ -42,6 +42,37 @@ def _redact_json_value(value):
     return value
 
 
+def _sanitize_tool_arguments(name: str, arguments) -> dict:
+    """Remove private text and URL credentials from resumable tool arguments."""
+    safe = copy.deepcopy(arguments) if isinstance(arguments, dict) else {}
+    if name == "compose_email_draft":
+        return {"to": ["[redacted]"], "cc": [], "subject": "[redacted]", "body": "[redacted]"}
+    if name == "type_text":
+        return {"text": "[redacted]"}
+    if name == "browser_fill":
+        if "value" in safe:
+            safe["value"] = "[redacted]"
+    elif name in {"speak_text", "speak_aloud", "send_notification"}:
+        for key in ("text", "body", "message"):
+            if key in safe:
+                safe[key] = "[redacted]"
+    elif name == "clipboard":
+        for key in ("text", "value"):
+            if key in safe:
+                safe[key] = "[redacted]"
+    if name in {"download_file", "browser_navigate"}:
+        url = safe.get("url")
+        if isinstance(url, str):
+            parsed = urllib.parse.urlsplit(url)
+            netloc = parsed.hostname or ""
+            if parsed.port:
+                netloc += ":" + str(parsed.port)
+            safe["url"] = urllib.parse.urlunsplit(
+                (parsed.scheme, netloc, parsed.path, "", "")
+            )
+    return safe
+
+
 def _sanitize_agent_run_messages(messages):
     """Keep resumable tool structure while omitting private UI, clipboard and draft content."""
     safe = copy.deepcopy(messages)
@@ -52,6 +83,8 @@ def _sanitize_agent_run_messages(messages):
         if message.get("role") == "assistant":
             for call in message.get("tool_calls") or []:
                 function = call.get("function") or {}
+                if not isinstance(function, dict):
+                    continue
                 name = function.get("name", "")
                 call_id = call.get("id", "")
                 if call_id:
@@ -60,40 +93,40 @@ def _sanitize_agent_run_messages(messages):
                     arguments = json.loads(function.get("arguments") or "{}")
                 except (ValueError, TypeError):
                     arguments = {}
-                if not isinstance(arguments, dict):
-                    arguments = {}
-                if name == "compose_email_draft":
-                    arguments = {"to": ["[redacted]"], "cc": [],
-                                 "subject": "[redacted]", "body": "[redacted]"}
-                elif name == "type_text":
-                    arguments = {"text": "[redacted]"}
-                elif name == "browser_fill":
-                    arguments["text"] = "[redacted]"
-                elif name in {"speak_text", "speak_aloud", "send_notification"}:
-                    for key in ("text", "body", "message"):
-                        if key in arguments:
-                            arguments[key] = "[redacted]"
-                elif name == "clipboard":
-                    for key in ("text", "value"):
-                        if key in arguments:
-                            arguments[key] = "[redacted]"
-                elif name in {"download_file", "browser_navigate"}:
-                    key = "url"
-                    if isinstance(arguments.get(key), str):
-                        parsed = urllib.parse.urlsplit(arguments[key])
-                        arguments[key] = urllib.parse.urlunsplit(
-                            (parsed.scheme, parsed.netloc, parsed.path, "", "")
-                        )
-                function["arguments"] = json.dumps(arguments, ensure_ascii=False)
+                function["arguments"] = json.dumps(
+                    _sanitize_tool_arguments(name, arguments), ensure_ascii=False
+                )
         elif message.get("role") == "tool":
             name = tool_names.get(message.get("tool_call_id"), "")
-            if name in {"inspect_screen", "browser_snapshot", "listen_speech", "clipboard"}:
+            if name in {"inspect_screen", "browser_snapshot", "listen_speech",
+                        "clipboard", "search_chat_export"}:
                 message["content"] = json.dumps({
                     "ok": True, "content_not_stored": True,
-                    "note": "Private screen, transcript or clipboard content was omitted from the persistent run checkpoint."
+                    "note": "Private screen, transcript, chat-export or clipboard content was omitted from the persistent run checkpoint."
                 })
+            elif name in {"browser_navigate", "browser_click", "browser_status"}:
+                try:
+                    result = json.loads(message.get("content") or "{}")
+                except (ValueError, TypeError):
+                    result = {}
+                if isinstance(result, dict):
+                    def clean_url(value):
+                        if not isinstance(value, str):
+                            return value
+                        parsed = urllib.parse.urlsplit(value)
+                        netloc = parsed.hostname or ""
+                        if parsed.port:
+                            netloc += ":" + str(parsed.port)
+                        return urllib.parse.urlunsplit(
+                            (parsed.scheme, netloc, parsed.path, "", "")
+                        )
+                    if isinstance(result.get("url"), str):
+                        result["url"] = clean_url(result["url"])
+                    for page in result.get("pages") or []:
+                        if isinstance(page, dict) and isinstance(page.get("url"), str):
+                            page["url"] = clean_url(page["url"])
+                    message["content"] = json.dumps(result, ensure_ascii=False)
     return safe
-
 
 def _history_terms(query: str, maximum: int = 12) -> list[str]:
     """Extract bounded literal terms for safe FTS and LIKE queries."""
@@ -507,34 +540,16 @@ class Memory:
             raise ValueError("Agent run context exceeds the 1 MiB storage limit.")
         safe_tool = copy.deepcopy(current_tool) if current_tool else None
         if safe_tool:
-            tool_name = safe_tool.get("name", "")
-            arguments = safe_tool.get("arguments") or {}
-            if tool_name == "compose_email_draft":
-                arguments = {"to": ["[redacted]"], "cc": [],
-                             "subject": "[redacted]", "body": "[redacted]"}
-            elif tool_name == "type_text":
-                arguments = {"text": "[redacted]"}
-            elif tool_name == "browser_fill":
-                arguments = dict(arguments)
-                arguments["text"] = "[redacted]"
-            elif tool_name in {"speak_text", "speak_aloud", "send_notification"}:
-                arguments = dict(arguments)
-                for key in ("text", "body", "message"):
-                    if key in arguments:
-                        arguments[key] = "[redacted]"
-            elif tool_name == "clipboard":
-                arguments = dict(arguments)
-                for key in ("text", "value"):
-                    if key in arguments:
-                        arguments[key] = "[redacted]"
-            elif tool_name in {"download_file", "browser_navigate"}:
-                arguments = dict(arguments)
-                if isinstance(arguments.get("url"), str):
-                    parsed = urllib.parse.urlsplit(arguments["url"])
-                    arguments["url"] = urllib.parse.urlunsplit(
-                        (parsed.scheme, parsed.netloc, parsed.path, "", "")
-                    )
-            safe_tool["arguments"] = arguments
+            safe_tool["arguments"] = _sanitize_tool_arguments(
+                str(safe_tool.get("name") or ""), safe_tool.get("arguments")
+            )
+            pending = safe_tool.get("remaining_calls")
+            if isinstance(pending, list):
+                for item in pending:
+                    if isinstance(item, dict):
+                        item["arguments"] = _sanitize_tool_arguments(
+                            str(item.get("name") or ""), item.get("arguments")
+                        )
         tool_json = json.dumps(_redact_json_value(safe_tool), ensure_ascii=False) if safe_tool else ""
         metadata_json = json.dumps(_redact_json_value(metadata or {}), ensure_ascii=False)
         if len(tool_json) > 12000 or len(metadata_json) > 12000:
