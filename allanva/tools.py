@@ -163,7 +163,7 @@ class ToolRegistry:
                           "add_music_to_playlist", "open_connectivity_settings",
                           "browser_navigate", "browser_snapshot", "browser_click",
                           "browser_fill", "browser_press", "inspect_screen",
-                          "tap_text", "type_text", "press_key"}:
+                          "tap_text", "type_text", "press_key", "manage_app_allowlist"}:
                 base.append({"name": name, "risk": "code_device_or_external_action",
                              "approval": "required_each_time"})
             else:
@@ -235,7 +235,7 @@ class ToolRegistry:
                 "speak_text", "speak_aloud", "listen_speech", "manage_routine",
                 "clipboard", "manage_git", "manage_diagnostics_schedule", "control_device", "create_music_playlist", "add_music_to_playlist", "open_connectivity_settings",
                 "browser_navigate", "browser_snapshot", "browser_click", "browser_fill", "browser_press",
-                "inspect_screen", "tap_text", "type_text", "press_key", "manage_reminders",
+                "inspect_screen", "tap_text", "type_text", "press_key", "manage_app_allowlist", "manage_reminders",
             }
             requires_approval = name in approval_tools
             if name == "manage_routine" and arguments.get("action") == "list":
@@ -245,6 +245,8 @@ class ToolRegistry:
             if name == "clipboard" and arguments.get("action") == "get":
                 requires_approval = False
             if name == "manage_reminders" and arguments.get("action") == "list":
+                requires_approval = False
+            if name == "manage_app_allowlist" and arguments.get("action", "list") == "list":
                 requires_approval = False
             if requires_approval:
                 if self.approval_callback is None:
