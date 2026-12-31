@@ -4,6 +4,7 @@ import unittest
 from unittest.mock import patch
 
 from nexus import media_library
+from allanva.tools import ToolRegistry
 
 
 class MediaLibraryTests(unittest.TestCase):
@@ -37,6 +38,14 @@ class MediaLibraryTests(unittest.TestCase):
             self.skipTest("symlinks unavailable")
         result = media_library.scan_music()
         self.assertEqual(result["count"], 1)
+
+    def test_agent_registry_requires_approval_for_playlist_creation(self):
+        seen = []
+        registry = ToolRegistry(approval_callback=lambda action: seen.append(action) or False)
+        result = registry.execute("create_music_playlist", '{"query":"rock","name":"Rock Mix"}')
+        self.assertTrue(result["cancelled"])
+        self.assertEqual(len(seen), 1)
+        self.assertIn("create_music_playlist", seen[0])
 
     @patch("nexus.media_library.fo._gate", return_value={"cancelled": True})
     def test_declined_playlist_does_not_create_folder(self, gate):
