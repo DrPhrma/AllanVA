@@ -32,13 +32,15 @@ The stable install instructions above remain on `development/termux-agent-core`.
 ```sh
 git clone -b work/complete-termux-runtime https://github.com/DrPhrma/AllanVA.git AllanVA-test
 cd AllanVA-test
-bash scripts/setup_termux.sh
-python -m allanva
+pkg install -y python-cryptography
+python -m pip install httpx requests beautifulsoup4 mutagen
+mkdir -p "$HOME/AllanVA-test-home"
+HOME="$HOME/AllanVA-test-home" python -m allanva
 ```
 
-If the checkout already exists, fetch and switch to `work/complete-termux-runtime` before updating it. Do not replace the stable checkout until the device acceptance suite passes.
+This deliberately avoids the editable global install in `scripts/setup_termux.sh` and uses a separate `HOME` so test credentials, memory, reminders and allow-lists do not touch the stable AllanVA/NEXUS state. Use `/setup` inside the test instance if it needs a provider key. Do not paste provider keys into chat. If the checkout already exists, fetch and switch to `work/complete-termux-runtime` before updating it. Do not replace the stable checkout until device acceptance passes.
 
-Optional browser integration requires `pip install -e '.[browser]'` plus an already-running Chromium browser exposing a loopback-only CDP endpoint. Add exact HTTPS hosts manually with `/browser allow DOMAIN`. Android foreground UI actions require Shizuku and Termux authorization. Local reminders use Android JobScheduler polling every 15 minutes, not exact alarms.
+Optional browser integration requires `HOME="$HOME/AllanVA-test-home" python -m pip install '.[browser]'` from the checkout plus an already-running Chromium browser exposing a loopback-only CDP endpoint. Add exact HTTPS hosts manually with `/browser allow DOMAIN`. Android foreground UI actions require Shizuku and Termux authorization. Local reminders use Android JobScheduler polling every 15 minutes, not exact alarms.
 
 ## Ported NEXUS capabilities
 
