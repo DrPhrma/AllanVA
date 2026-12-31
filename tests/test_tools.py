@@ -1,7 +1,9 @@
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 from allanva.tools import ToolError, ToolRegistry
 
 class ToolRegistryTests(unittest.TestCase):
@@ -129,6 +131,32 @@ class ToolRegistryTests(unittest.TestCase):
         ]})
         self.assertTrue(result["approved"])
         self.assertEqual(existing.read_text(), "new")
+
+    def test_batch_write_rolls_back_when_a_later_replace_fails(self):
+        existing = self.root / "existing.py"
+        existing.write_text("original", encoding="utf-8")
+        real_replace = os.replace
+        calls = []
+
+        def fail_third_replace(source, destination):
+            calls.append((source, destination))
+            if len(calls) == 3:
+                raise OSError("simulated replacement failure")
+            return real_replace(source, destination)
+
+        with patch("allanva.tools.os.replace", side_effect=fail_third_replace):
+            with self.assertRaises(ToolError):
+                self.call_tool("write_workspace_files", {"files": [
+                    {"path": "existing.py", "content": "changed", "overwrite": True},
+                    {"path": "new.py", "content": "new file", "overwrite": False},
+                ]})
+
+        self.assertEqual(existing.read_text(), "original")
+        self.assertFalse((self.root / "new.py").exists())
+        leftovers = [p.name for p in self.root.iterdir()
+                     if p.name.startswith(".allanva-stage-")
+                     or p.name.startswith(".allanva-backup-")]
+        self.assertEqual(leftovers, [])
 
     def test_parent_traversal_is_blocked(self):
         with self.assertRaises(ToolError):
