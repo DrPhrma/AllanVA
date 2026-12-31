@@ -95,6 +95,8 @@ def _filename(response, final_url: str, requested: str = "") -> str:
 def _get(url: str, headers: dict):
     current = url
     for _ in range(6):
+        if urlparse(current).scheme != "https":
+            raise DownloadError("Every download redirect must remain HTTPS.")
         error = webfiles._public(current)
         if error:
             raise DownloadError(error)
@@ -230,6 +232,10 @@ def download_file(args: dict) -> dict:
                     "content_type": metadata["content_type"].split(";", 1)[0]}
         finally:
             response.close()
+    except requests.RequestException as exc:
+        return {"ok": False, "resumable": bool(locals().get("part") and part.exists()),
+                "partial_file": str(part) if locals().get("part") and part.exists() else None,
+                "error": "Network interrupted: " + type(exc).__name__}
     except (DownloadError, OSError, ValueError) as exc:
         return {"ok": False, "error": str(exc)[:300]}
 
