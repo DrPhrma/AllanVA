@@ -75,5 +75,49 @@ class AgentSemanticMemoryTests(unittest.TestCase):
         self.assertEqual(selector.prompts, [])
 
 
+    def test_explicit_vector_backfill_is_bounded_and_reports_progress(self):
+        class MemoryStub:
+            def __init__(self):
+                self.pending = [
+                    {"id": i, "content": "Historical detail %d" % i}
+                    for i in range(1, 8)
+                ]
+                self.saved = []
+            def embedding_settings(self):
+                return {"enabled": True, "provider": "provider-a", "model": "embed-a",
+                        "indexed_messages": len(self.saved),
+                        "pending_messages": len(self.pending)}
+            def embedding_candidates(self, provider, model, limit=24, exclude_recent=24):
+                return self.pending[:limit]
+            def save_embedding(self, message_id, provider, model, vector):
+                self.saved.append((message_id, provider, model, vector))
+                self.pending = [row for row in self.pending if row["id"] != message_id]
+
+        agent = Agent.__new__(Agent)
+        agent.memory = MemoryStub()
+        def embed(texts, model, provider=None, task_type=None):
+            return {"vectors": [[1.0] * 8 for _ in texts]}
+        with patch("nexus.router.embed_texts", side_effect=embed) as call:
+            result = agent.backfill_vector_memory(5)
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["indexed_this_run"], 5)
+        self.assertEqual(result["pending_messages"], 2)
+        self.assertEqual(call.call_count, 1)
+        self.assertEqual(call.call_args.kwargs["task_type"], "RETRIEVAL_DOCUMENT")
+
+    def test_vector_backfill_requires_explicit_opt_in_and_bounded_limit(self):
+        class MemoryStub:
+            def embedding_settings(self):
+                return {"enabled": False}
+        agent = Agent.__new__(Agent)
+        agent.memory = MemoryStub()
+        self.assertFalse(agent.backfill_vector_memory(10)["ok"])
+        class EnabledStub:
+            def embedding_settings(self):
+                return {"enabled": True, "provider": "p", "model": "m"}
+        agent.memory = EnabledStub()
+        self.assertFalse(agent.backfill_vector_memory(501)["ok"])
+
+
 if __name__ == "__main__":
     unittest.main()
