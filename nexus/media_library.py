@@ -176,6 +176,76 @@ def create_music_playlist(args: dict) -> dict:
             "format": "M3U8", "note": "Created a local playlist file. Whether a music app imports it depends on that app; this does not alter any streaming-service account playlist."}
 
 
+
+def add_music_to_playlist(args: dict) -> dict:
+    """Append matching local tracks to an existing AllanVA M3U8 playlist."""
+    name = str(args.get("name") or "").strip()
+    query = str(args.get("query") or "").strip()[:120]
+    field = str(args.get("field") or "all")
+    if not name or not query:
+        return {"ok": False, "error": "An existing playlist name and track search query are required."}
+    if field not in {"all", "title", "artist", "album", "genre"}:
+        return {"ok": False, "error": "field must be all, title, artist, album, or genre."}
+    safe_name = re.sub(r'[\\/:*?"<>|]+', " ", name).strip(" .")[:70]
+    if not safe_name or safe_name != name:
+        return {"ok": False, "error": "Use the exact playlist name without a file extension or path."}
+
+    shared = os.path.realpath(phone.SHARED)
+    folder, paths = _playlist_files()
+    target = os.path.join(folder or "", safe_name + ".m3u8")
+    if target not in paths or os.path.islink(target):
+        return {"ok": False, "error": "That local AllanVA playlist was not found. List playlists first."}
+    parsed = _read_playlist(target, shared)
+    if not parsed.get("ok"):
+        return parsed
+
+    library = scan_music()
+    if not library.get("ok"):
+        return library
+    matches = [track for track in library["tracks"] if _matches(track, query, field)]
+    existing = {entry["path"] for entry in parsed["entries"]}
+    additions = [track for track in matches if track["path"] not in existing][:500]
+    if not additions:
+        return {"ok": True, "playlist": target, "added": 0,
+                "note": "No new matching tracks were found; the playlist was not changed."}
+
+    preview = [f'{track["artist"] + " - " if track["artist"] else ""}{track["title"]}'
+               for track in additions[:8]]
+    stop = fo._gate(
+        "AllanVA wants to APPEND tracks to an existing local M3U8 playlist. Existing entries will be preserved:",
+        [f"Playlist: {safe_name}", f"New tracks: {len(additions)}",
+         f"Destination: {target}", *preview],
+    )
+    if stop:
+        return stop
+
+    temp = target + ".allanva-tmp"
+    try:
+        if os.path.exists(temp) or os.path.islink(temp):
+            return {"ok": False, "error": "A temporary playlist file already exists. Nothing was changed."}
+        with open(temp, "x", encoding="utf-8", newline="\\n") as handle:
+            handle.write("#EXTM3U\\n")
+            for entry in parsed["entries"]:
+                handle.write(f'#EXTINF:-1,{entry["title"]}\\n{entry["path"]}\\n')
+            for track in additions:
+                label = (track["artist"] + " - " if track["artist"] else "") + track["title"]
+                handle.write(f"#EXTINF:-1,{label}\\n{track['path']}\\n")
+        if os.path.islink(target) or not os.path.isfile(target):
+            os.unlink(temp)
+            return {"ok": False, "error": "Playlist changed during the operation. No replacement was made."}
+        os.replace(temp, target)
+    except OSError as exc:
+        try:
+            if os.path.exists(temp):
+                os.unlink(temp)
+        except OSError:
+            pass
+        return {"ok": False, "error": "Could not update playlist: " + type(exc).__name__}
+    return {"ok": True, "playlist": target, "added": len(additions),
+            "total_tracks": len(parsed["entries"]) + len(additions),
+            "note": "Appended local tracks after approval. Streaming-service account playlists are not modified."}
+
+
 def _playlist_files() -> tuple[str | None, list[str]]:
     shared = os.path.realpath(phone.SHARED)
     folder = os.path.join(shared, "Music", PLAYLIST_DIRNAME)
@@ -272,6 +342,14 @@ def search_music_playlists(args: dict) -> dict:
 
 SCHEMAS = [
     {"type": "function", "function": {
+        "name": "add_music_to_playlist",
+        "description": "Append matching local audio tracks to an existing local M3U8 playlist after interactive approval. Preserves existing entries and avoids duplicate paths; does not edit streaming accounts.",
+        "parameters": {"type": "object", "properties": {
+            "name": {"type": "string"},
+            "query": {"type": "string"},
+            "field": {"type": "string", "enum": ["all", "title", "artist", "album", "genre"]}},
+            "required": ["name", "query"], "additionalProperties": False}}},
+    {"type": "function", "function": {
         "name": "list_music_playlists",
         "description": "List local M3U8 playlists in Music/AllanVA Playlists and report track counts. Read-only.",
         "parameters": {"type": "object", "properties": {}, "required": []}}},
@@ -299,4 +377,5 @@ SCHEMAS = [
 TOOLS = {"search_music": search_music,
          "create_music_playlist": create_music_playlist,
          "list_music_playlists": list_music_playlists,
-         "search_music_playlists": search_music_playlists}
+         "search_music_playlists": search_music_playlists,
+         "add_music_to_playlist": add_music_to_playlist}
