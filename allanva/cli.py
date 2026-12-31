@@ -201,7 +201,7 @@ def main():
     profiles = provider_profiles(vault)
     active = active_provider_name(vault, profiles)
     if not profiles:
-        print("No AI provider configured yet.")
+        print("Let's connect your AI account first.")
         if not setup(vault, vault_session.get("passphrase", "")):
             return 1
         profiles = provider_profiles(vault)
@@ -217,8 +217,7 @@ def main():
         return 1
     memory = Memory()
     agent = Agent(vault["provider"], memory, approval_callback=approve_action)
-    print("\nAllanVA 0.8.0 | NEXUS capability port | Termux runtime | BYOK")
-    print("Commands: /help /setup /search QUERY /plan TASK /tools /audit /workspace /check OPERATION /memory /remember TEXT /forget ID /clear /exit")
+    print("\nAllanVA is ready. Type a message to begin, or /help for more options.")
     try:
         while True:
             try:
