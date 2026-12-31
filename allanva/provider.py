@@ -31,6 +31,51 @@ class OpenAICompatible:
         except (TypeError, ValueError):
             return min(float(2 ** attempt), cls.MAX_RETRY_WAIT)
 
+    @staticmethod
+    def _error_detail(response) -> str:
+        try:
+            data = response.json()
+            error = data.get("error", data) if isinstance(data, dict) else data
+            if isinstance(error, dict):
+                return str(error.get("message") or error.get("detail") or error)[:1000]
+            return str(error)[:1000]
+        except Exception:
+            return response.text[:1000]
+
+    @staticmethod
+    def _remove_strict_schema(payload: dict) -> None:
+        for tool in payload.get("tools", []):
+            function = tool.get("function")
+            if isinstance(function, dict):
+                function.pop("strict", None)
+
+    def _apply_compatibility_fallback(self, payload: dict, detail: str) -> str | None:
+        """Drop only optional OpenAI-compat parameters explicitly rejected by the endpoint."""
+        message = detail.lower()
+        if "temperature" in payload and (
+            "temperature" in message and any(word in message for word in
+                ("unsupported", "not support", "unknown", "not allowed", "does not accept"))
+        ):
+            payload.pop("temperature", None)
+            return "temperature"
+        if "tool_choice" in payload and (
+            "tool_choice" in message and any(word in message for word in
+                ("unsupported", "not support", "unknown", "not allowed", "does not accept"))
+        ):
+            payload.pop("tool_choice", None)
+            return "tool_choice"
+        if any(word in message for word in ("strict", "json schema", "json_schema")) and (
+            "unsupported" in message or "not support" in message or "unknown" in message
+        ):
+            had_strict = any(
+                isinstance(item.get("function"), dict) and "strict" in item["function"]
+                for item in payload.get("tools", [])
+            )
+            if had_strict:
+                self._remove_strict_schema(payload)
+                return "strict tool schema"
+        return None
+
     def complete_message(self, messages: list[dict], temperature: float = 0.4,
                          tools: list[dict] | None = None) -> dict:
         payload = {"model": self.model, "messages": messages, "temperature": temperature}
@@ -38,7 +83,9 @@ class OpenAICompatible:
             payload["tools"] = tools
             payload["tool_choice"] = "auto"
 
-        for attempt in range(self.MAX_ATTEMPTS):
+        transient_attempts = 0
+        compatibility_attempts = 0
+        while transient_attempts < self.MAX_ATTEMPTS:
             try:
                 response = httpx.post(
                     self.base_url + "/chat/completions",
@@ -50,11 +97,24 @@ class OpenAICompatible:
                     timeout=httpx.Timeout(90.0, connect=15.0),
                     follow_redirects=False,
                 )
-                if response.status_code in self.RETRYABLE_STATUS and attempt < self.MAX_ATTEMPTS - 1:
-                    time.sleep(self._retry_delay(response, attempt))
-                    continue
+                if response.status_code == 400:
+                    detail = self._error_detail(response)
+                    fallback = self._apply_compatibility_fallback(payload, detail)
+                    if fallback and compatibility_attempts < 3:
+                        compatibility_attempts += 1
+                        continue
+                    raise ProviderError(
+                        "Provider rejected the request (HTTP 400). "
+                        + (detail if detail else "Check model and endpoint compatibility.")
+                    )
+                if response.status_code in self.RETRYABLE_STATUS:
+                    if transient_attempts < self.MAX_ATTEMPTS - 1:
+                        time.sleep(self._retry_delay(response, transient_attempts))
+                        transient_attempts += 1
+                        continue
                 response.raise_for_status()
-                message = response.json()["choices"][0]["message"]
+                data = response.json()
+                message = data["choices"][0]["message"]
                 if not isinstance(message, dict):
                     raise ValueError("Invalid assistant message")
                 return message
@@ -71,9 +131,12 @@ class OpenAICompatible:
                 raise ProviderError(
                     f"Provider returned HTTP {status}. Check provider settings, model access and quota."
                 ) from exc
+            except ProviderError:
+                raise
             except (httpx.TimeoutException, httpx.NetworkError) as exc:
-                if attempt < self.MAX_ATTEMPTS - 1:
-                    time.sleep(min(float(2 ** attempt), self.MAX_RETRY_WAIT))
+                if transient_attempts < self.MAX_ATTEMPTS - 1:
+                    time.sleep(min(float(2 ** transient_attempts), self.MAX_RETRY_WAIT))
+                    transient_attempts += 1
                     continue
                 raise ProviderError(
                     f"Provider network request failed after {self.MAX_ATTEMPTS} attempts: {type(exc).__name__}."
