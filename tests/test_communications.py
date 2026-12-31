@@ -24,7 +24,7 @@ class EmailDraftComposerTests(unittest.TestCase):
         command = run.call_args.args[0]
         self.assertEqual(command[0], "/usr/bin/termux-open")
         self.assertIn("mailto:person@example.com", command[1])
-        self.assertIn("cc=copy%40example.org", command[1])
+        self.assertIn("cc=copy@example.org", command[1])
         self.assertIn("subject=Project%20update", command[1])
         self.assertIn("body=First%20line%0ASecond%20line%09with%20tab", command[1])
         self.assertFalse(any("send" in part.lower() for part in command))
