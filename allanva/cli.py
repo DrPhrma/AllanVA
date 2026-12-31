@@ -50,7 +50,11 @@ PROVIDER_CHOICES = [
 ]
 
 
-class ProviderSetupError(RuntimeError):\n    pass\n\n\ndef discover_models(base_url: str, api_key: str) -> list[str]:
+class ProviderSetupError(RuntimeError):
+    pass
+
+
+def discover_models(base_url: str, api_key: str) -> list[str]:
     """Ask the provider for its available model IDs without exposing its key."""
     try:
         response = httpx.get(
@@ -59,6 +63,8 @@ class ProviderSetupError(RuntimeError):\n    pass\n\n\ndef discover_models(base_
             timeout=httpx.Timeout(15.0, connect=8.0),
             follow_redirects=False,
         )
+        if response.status_code in (401, 403):
+            raise ProviderSetupError("The provider rejected this API key. Check that you copied the full key from the correct account.")
         if response.status_code != 200:
             return []
         data = response.json()
@@ -70,6 +76,8 @@ class ProviderSetupError(RuntimeError):\n    pass\n\n\ndef discover_models(base_
             and row.get("id", "").strip()
         })
         return models[:500]
+    except ProviderSetupError:
+        raise
     except (httpx.HTTPError, ValueError, TypeError):
         return []
 
@@ -122,7 +130,11 @@ def setup(vault: dict, passphrase: str) -> bool:
             return False
 
         print("\nChecking the key and finding available AI models...")
-        models = discover_models(base, key)
+        try:
+            models = discover_models(base, key)
+        except ProviderSetupError as exc:
+            print(str(exc))
+            return False
         if models:
             suggestion = recommended_model(models)
             shown = models[:12]
