@@ -14,7 +14,9 @@ cleanup() {
         rm -f "$TEMP_STORAGE_FILE" 2>/dev/null || true
     fi
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 pass() { printf '[PASS] %s\n' "$1"; PASS=$((PASS + 1)); }
 warn() { printf '[WARN] %s\n' "$1"; WARN=$((WARN + 1)); }
