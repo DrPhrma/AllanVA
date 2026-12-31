@@ -25,6 +25,21 @@ The setup script uses Termux's packaged `python-cryptography` instead of compili
 
 If you already have the repository installed, update it with `git pull origin development/termux-agent-core`, then run `pip install httpx requests beautifulsoup4 mutagen` followed by `pip install -e . --no-deps`.
 
+## Testing the current completion branch
+
+The stable install instructions above remain on `development/termux-agent-core`. To test the unfinished super-prompt completion work on a separate Termux checkout:
+
+```sh
+git clone -b work/complete-termux-runtime https://github.com/DrPhrma/AllanVA.git AllanVA-test
+cd AllanVA-test
+bash scripts/setup_termux.sh
+python -m allanva
+```
+
+If the checkout already exists, fetch and switch to `work/complete-termux-runtime` before updating it. Do not replace the stable checkout until the device acceptance suite passes.
+
+Optional browser integration requires `pip install -e '.[browser]'` plus an already-running Chromium browser exposing a loopback-only CDP endpoint. Add exact HTTPS hosts manually with `/browser allow DOMAIN`. Android foreground UI actions require Shizuku and Termux authorization. Local reminders use Android JobScheduler polling every 15 minutes, not exact alarms.
+
 ## Ported NEXUS capabilities
 
 The original NEXUS modules are preserved under `nexus/` and registered with AllanVA's agent. The port includes:
@@ -36,8 +51,8 @@ The original NEXUS modules are preserved under `nexus/` and registered with Alla
 - Photo indexing and optional image/vision analysis.
 - Termux and Android diagnostics, device capability checks, app discovery and consented app actions.
 - Shell and Python execution, Git operations, coding checks and JSON/text utilities.
-- Persistent memory, notes, sessions, task plans, routines and briefings, including rolling conversation summaries and a BYOK model-assisted paraphrase fallback when keyword retrieval finds no older-history match. No persistent vector embedding index is included yet.
-- Optional voice input/output and Termux:API integrations.
+- Persistent memory, notes, sessions, task plans, routines and briefings, including rolling conversation summaries, BYOK model-assisted paraphrase fallback and an opt-in persistent vector embedding index. Embeddings remain off by default.
+- One-shot and bounded foreground turn-based voice input/output, plus Termux:API integrations.
 - Security checks and diagnostic helpers.
 
 A registered tool does not prove that the underlying package, companion app, Android permission or device capability is available. AllanVA should report missing prerequisites rather than pretending a feature ran.
@@ -61,7 +76,7 @@ A registered tool does not prove that the underlying package, companion app, And
 - `/project` inspect the current project inside the dedicated workspace
 - `/check OPERATION` run a fixed workspace diagnostic or code check
 - `/rescan` refresh the phone file index
-- `/voice` listen, transcribe and send the transcript to AllanVA
+- `/voice` listen, transcribe and send the transcript to AllanVA\n- `/voice session [1-20]` run a bounded foreground spoken conversation\n- `/runs` list saved agent runs\n- `/resume RUN_ID` safely resume a saved run without replaying an uncertain tool action\n- `/remind list|add|delete|dispatch` manage local reminders\n- `/browser status|allow|remove` manage the exact-host browser allow-list
 - `/say TEXT` speak text using Termux:API
 - `/routines` list saved automation routines
 - `/sessions` list saved NEXUS sessions
@@ -74,7 +89,7 @@ A registered tool does not prove that the underlying package, companion app, And
 
 The full original super-prompt capability matrix is tracked in [docs/SUPER_PROMPT_CAPABILITY_MATRIX.md](docs/SUPER_PROMPT_CAPABILITY_MATRIX.md). The Termux-first implementation plan is in [docs/TERMUX_ROADMAP.md](docs/TERMUX_ROADMAP.md).
 
-The AI can also use the wider NEXUS tool collection directly in conversation, including memory, file operations, web research, Git, diagnostics, voice, routines and device integrations. Saved routines can be edited, listed, run, inspected through execution history, disabled or deleted. Approved workspace edits create persistent pre-edit checkpoints; restore is approval-gated and refuses to overwrite files changed since the checkpoint. Shell/Python timeouts and Ctrl-C terminate their child process groups. Background scheduling is deliberately limited to fixed, read-only local diagnostics and repository secret scanning, not arbitrary user-supplied scripts.
+The AI can also use the wider NEXUS tool collection directly in conversation, including memory, resumable agent runs, file operations, safe resumable document downloads, office document text extraction, web research, Git, diagnostics, voice sessions, local reminders, allow-listed browser automation, routines and approval-gated Android foreground UI actions. Saved routines can be edited, listed, run, inspected through execution history, disabled or deleted. Approved workspace edits create persistent pre-edit checkpoints; restore is approval-gated and refuses to overwrite files changed since the checkpoint. Shell/Python timeouts and Ctrl-C terminate their child process groups. Background scheduling is deliberately limited to fixed local diagnostics, repository secret scanning and the fixed 15-minute local reminder dispatcher. Reminder delivery is best-effort and can be delayed by Android. Arbitrary user-supplied scripts are not scheduled.
 
 ## AI reasoning, context and memory
 
