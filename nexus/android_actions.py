@@ -336,16 +336,15 @@ SCHEMAS.extend([
         }
     },
 ])
+TOOLS = {
+    "android_action": _tool_android_action,
+}
 TOOLS.update({
     "inspect_screen": inspect_screen,
     "tap_text": tap_text,
     "type_text": type_text,
     "press_key": press_key,
 })
-
-TOOLS = {
-    "android_action": _tool_android_action,
-}
 
 import re as _re
 
