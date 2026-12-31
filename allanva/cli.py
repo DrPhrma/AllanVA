@@ -179,10 +179,12 @@ def approve_action(action: str) -> bool:
     return input("Type YES to approve this exact action: ").strip() == "YES"
 
 def main():
+    vault_session = {}
     try:
-        vault_session = {}\n        vault = load_vault(vault_session)
+        vault = load_vault(vault_session)
     except Exception as exc:
         print(f"Vault error: {exc}")
+        vault_session.clear()
         return 2
     profiles = provider_profiles(vault)
     active = active_provider_name(vault, profiles)
@@ -256,7 +258,7 @@ def main():
                         candidate["providers"] = profiles
                         candidate["active_provider"] = target
                         candidate["provider"] = profiles[target]
-                        save_vault(candidate)
+                        save_vault(candidate, vault_session.get("passphrase"))
                         vault.clear()
                         vault.update(candidate)
                         nexus_config.configure_byok(vault["provider"], profiles, target)
