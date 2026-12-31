@@ -152,6 +152,9 @@ class ToolRegistry:
             elif name == "manage_routine":
                 base.append({"name": name, "risk": "automation_control",
                              "approval": "required_for_save_run_disable_delete"})
+            elif name == "manage_reminders":
+                base.append({"name": name, "risk": "local_reminder_control",
+                             "approval": "required_for_add_delete"})
             elif name in {"run_shell", "run_python", "launch_app", "android_action",
                           "install_apk", "download_apk", "download_file", "find_pdfs",
                           "pdf_to_text", "open_file", "open_pdf", "send_notification",
@@ -230,6 +233,7 @@ class ToolRegistry:
                 "speak_text", "speak_aloud", "listen_speech", "manage_routine",
                 "clipboard", "manage_git", "manage_diagnostics_schedule", "control_device", "create_music_playlist", "add_music_to_playlist", "open_connectivity_settings",
                 "browser_navigate", "browser_snapshot", "browser_click", "browser_fill", "browser_press",
+                "manage_reminders",
             }
             requires_approval = name in approval_tools
             if name == "manage_routine" and arguments.get("action") == "list":
@@ -237,6 +241,8 @@ class ToolRegistry:
             if name == "manage_diagnostics_schedule" and arguments.get("action") not in {"schedule", "cancel"}:
                 requires_approval = False
             if name == "clipboard" and arguments.get("action") == "get":
+                requires_approval = False
+            if name == "manage_reminders" and arguments.get("action") == "list":
                 requires_approval = False
             if requires_approval:
                 if self.approval_callback is None:
