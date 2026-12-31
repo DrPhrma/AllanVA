@@ -25,7 +25,7 @@ class CapabilityRegistryTests(unittest.TestCase):
             "listen_speech", "speak_aloud", "manage_routine",
             "manage_diagnostics_schedule", "run_security_scan",
             "inspect_project", "search_project", "shizuku_setup_guide", "verify_shizuku_access",
-              "control_device", "search_music", "create_music_playlist",
+              "control_device", "search_music", "create_music_playlist", "search_chat_export",
         }
         self.assertTrue(expected.issubset(names), sorted(expected - names))
 
