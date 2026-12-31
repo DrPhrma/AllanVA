@@ -9,6 +9,20 @@ from allanva.agent import Agent
 
 
 class MemoryStub:
+    def __init__(self):
+        self.runs = {}
+
+    def create_agent_run(self, messages, metadata=None):
+        run_id = "test-run"
+        self.runs[run_id] = {"messages": list(messages), "status": "running"}
+        return run_id
+
+    def save_agent_run(self, run_id, messages, status="running",
+                       current_tool=None, metadata=None, last_error="", create=False):
+        self.runs[run_id] = {"messages": list(messages), "status": status,
+                             "current_tool": current_tool, "metadata": metadata,
+                             "last_error": last_error}
+
     def add(self, role, content):
         pass
 
