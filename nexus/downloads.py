@@ -5,11 +5,13 @@ media downloads are intentionally excluded. Every redirect is revalidated.
 """
 from __future__ import annotations
 
+import codecs
 import hashlib
 import json
 import os
 import re
 import shutil
+import zipfile
 from pathlib import Path
 from urllib.parse import urljoin, urlparse
 import requests
@@ -135,6 +137,89 @@ def _safe_state(path: Path) -> dict:
         return {}
 
 
+def _validate_document(path: Path, extension: str) -> None:
+    """Check file signatures/containers, not just a server-supplied MIME header."""
+    if extension == ".pdf":
+        with path.open("rb") as handle:
+            if not handle.read(8).startswith(b"%PDF-"):
+                raise DownloadError("The downloaded file does not have a valid PDF signature.")
+        return
+    office = {
+        ".docx": ("word/document.xml", None),
+        ".xlsx": ("xl/workbook.xml", None),
+        ".pptx": ("ppt/presentation.xml", None),
+        ".odt": ("content.xml", "application/vnd.oasis.opendocument.text"),
+        ".ods": ("content.xml", "application/vnd.oasis.opendocument.spreadsheet"),
+        ".odp": ("content.xml", "application/vnd.oasis.opendocument.presentation"),
+    }
+    if extension in office:
+        required, mimetype = office[extension]
+        try:
+            with zipfile.ZipFile(path, "r") as archive:
+                infos = archive.infolist()
+                if not infos or len(infos) > 10000:
+                    raise DownloadError("Office document archive has an invalid entry count.")
+                total = 0
+                for info in infos:
+                    total += info.file_size
+                    if info.file_size > 50 * 1024 * 1024 or total > 100 * 1024 * 1024:
+                        raise DownloadError("Office document archive exceeds safe expansion limits.")
+                    if info.file_size and not info.compress_size:
+                        raise DownloadError("Office document archive has an invalid compressed entry.")
+                    if info.compress_size and info.file_size / info.compress_size > 200:
+                        raise DownloadError("Office document archive compression ratio is unsafe.")
+                names = {info.filename for info in infos}
+                if required not in names:
+                    raise DownloadError("Downloaded ZIP does not contain the expected office document content.")
+                if extension in {".docx", ".xlsx", ".pptx"} and "[Content_Types].xml" not in names:
+                    raise DownloadError("Downloaded ZIP is missing the OOXML content type manifest.")
+                if mimetype:
+                    info = archive.getinfo("mimetype") if "mimetype" in names else None
+                    if not info or info.file_size > 256 or archive.read(info).decode("ascii", "replace") != mimetype:
+                        raise DownloadError("OpenDocument file has an invalid mimetype declaration.")
+        except (zipfile.BadZipFile, OSError, KeyError) as exc:
+            raise DownloadError("Downloaded file is not a valid office document container.") from exc
+        return
+    if extension not in {".txt", ".md", ".csv"}:
+        raise DownloadError("Unsupported document extension.")
+    with path.open("rb") as handle:
+        prefix = handle.read(4)
+        if prefix.startswith(codecs.BOM_UTF8):
+            encoding = "utf-8-sig"
+        elif prefix.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+            encoding = "utf-16"
+        else:
+            encoding = "utf-8"
+        decoder = codecs.getincrementaldecoder(encoding)(errors="strict")
+        decoder.decode(prefix)
+        for chunk in iter(lambda: handle.read(CHUNK), b""):
+            try:
+                decoder.decode(chunk)
+            except UnicodeDecodeError as exc:
+                raise DownloadError("Downloaded text document is not valid UTF-8/UTF-16 text.") from exc
+        try:
+            decoder.decode(b"", final=True)
+        except UnicodeDecodeError as exc:
+            raise DownloadError("Downloaded text document has an incomplete character sequence.") from exc
+
+
+def _commit_part(part: Path, target: Path, overwrite: bool) -> None:
+    if overwrite:
+        os.replace(part, target)
+        return
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+    fd = os.open(target, flags, 0o600)
+    try:
+        with os.fdopen(fd, "wb") as output, part.open("rb") as source:
+            shutil.copyfileobj(source, output, CHUNK)
+            output.flush()
+            os.fsync(output.fileno())
+    except Exception:
+        target.unlink(missing_ok=True)
+        raise
+    part.unlink(missing_ok=True)
+
+
 def _sha256(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as handle:
@@ -175,9 +260,13 @@ def download_file(args: dict) -> dict:
                 if expected and offset == int(expected):
                     name = _filename(response, final_url, requested_name or state.get("filename", ""))
                     target = folder / name
-                    if target.exists() and not args.get("overwrite", False):
-                        raise DownloadError("Destination already exists. Set overwrite=true to replace it.")
-                    os.replace(part, target)
+                    try:
+                        _validate_document(part, Path(name).suffix.lower())
+                    except DownloadError:
+                        part.unlink(missing_ok=True)
+                        state_path.unlink(missing_ok=True)
+                        raise
+                    _commit_part(part, target, bool(args.get("overwrite", False)))
                     state_path.unlink(missing_ok=True)
                     return {"ok": True, "saved_to": str(target), "bytes": offset,
                             "sha256": _sha256(target), "resumed": True,
@@ -245,7 +334,13 @@ def download_file(args: dict) -> dict:
                 return {"ok": False, "resumable": True, "downloaded_bytes": downloaded,
                         "expected_bytes": expected, "partial_file": str(part),
                         "error": "Download ended early. Run the same download again to resume."}
-            os.replace(part, target)
+            try:
+                _validate_document(part, Path(name).suffix.lower())
+            except DownloadError:
+                part.unlink(missing_ok=True)
+                state_path.unlink(missing_ok=True)
+                raise
+            _commit_part(part, target, bool(args.get("overwrite", False)))
             state_path.unlink(missing_ok=True)
             return {"ok": True, "saved_to": str(target), "bytes": downloaded,
                     "sha256": _sha256(target), "resumed": bool(append),
