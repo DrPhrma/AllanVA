@@ -105,7 +105,8 @@ class Memory:
         row = self.db.execute(
             "SELECT summary,last_message_id,updated_at FROM conversation_summary WHERE id=1"
         ).fetchone()
-        return dict(row) if row else {"summary": "", "last_message_id": 0}
+        return ({"summary": row[0], "last_message_id": row[1], "updated_at": row[2]}
+                if row else {"summary": "", "last_message_id": 0})
 
     def messages_for_summary(self, keep_recent: int = 24, limit: int = 60) -> list[dict]:
         keep = max(8, min(int(keep_recent), 100))
