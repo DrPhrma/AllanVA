@@ -431,11 +431,13 @@ def manage_app_allowlist(action: str = "list", package: str | None = None) -> di
         }
 
     if act == "add":
+        existed = pkg in ALLOWED_PACKAGES
         ALLOWED_PACKAGES.add(pkg)
         try:
             _persist_allowed_packages()
         except OSError as exc:
-            ALLOWED_PACKAGES.discard(pkg)
+            if not existed:
+                ALLOWED_PACKAGES.discard(pkg)
             return {"ok": False, "error": "Could not persist app allow-list: " + type(exc).__name__}
         return {"ok": True, "action": "add", "package": pkg, "allowed_packages": sorted(ALLOWED_PACKAGES)}
 
