@@ -106,6 +106,10 @@ No provider key is copied into source files, tool audit events, Git history or s
 
 For OCR and scanned PDFs, install the Tesseract and Poppler packages. For voice, battery, clipboard, notifications, text-to-speech and background diagnostics scheduling, install the Termux:API Android companion app from the same trusted source as Termux, install the `termux-api` package, and grant Android permissions only when needed. Android's JobScheduler enforces a minimum periodic interval of 15 minutes, and actual execution timing is controlled by Android. For shared-storage features, run `termux-setup-storage` and grant the permission. Git and media helpers use the packages installed by the setup script.
 
+## Search exported chats
+
+`search_chat_export` can search a chat export that you explicitly choose by full path in shared phone storage. Plain-text `.txt` and `.json` exports are supported, with a 10 MiB file limit and bounded result snippets. This does not access WhatsApp/Telegram private databases, account backups, or hidden app storage. Export the conversation through the messaging app's own export feature first, then point AllanVA at that file.
+
 ## Local music library
 
 `search_music` searches audio files in shared phone storage by title, artist, album, or genre. Install/update AllanVA's dependencies to include Mutagen for embedded audio tags; filenames are used when tags are unavailable. `create_music_playlist` creates an M3U8 file in `Music/AllanVA Playlists` after interactive approval. Existing playlists are never overwritten. This is a local playlist file, not a change to a Spotify, YouTube Music, or other streaming account. Streaming-service playlist editing needs a separate official provider API and user-authorized account connection.
