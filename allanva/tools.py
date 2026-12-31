@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import platform
 import shutil
 import subprocess
@@ -363,6 +364,8 @@ class ToolRegistry:
                     "mode": 0o600,
                 }
                 if item["exists"]:
+                    if target.is_symlink() or not target.is_file():
+                        raise ToolError(f"Checkpoint target is no longer a regular file: {item['raw_path']}")
                     stat = target.stat()
                     size = stat.st_size
                     total_backup += size
@@ -482,8 +485,8 @@ class ToolRegistry:
                     os.chmod(stage_path, item["mode"])
                 staged.append((target, rollback_path, stage_path))
             for target, rollback_path, stage_path in staged:
-                records.append((target, rollback_path))
                 os.replace(target, rollback_path)
+                records.append((target, rollback_path))
                 if stage_path is not None:
                     os.replace(stage_path, target)
         except Exception as exc:
