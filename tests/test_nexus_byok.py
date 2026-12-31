@@ -83,6 +83,30 @@ class NexusByokTests(unittest.TestCase):
         self.assertEqual(result["message"]["content"], "gemini-native")
         gemini.assert_called_once()
 
+    def test_local_loopback_profile_can_run_without_api_key(self):
+        local = {
+            "label": "Local Ollama",
+            "base_url": "http://127.0.0.1:11434/v1",
+            "model": "llama3.2:3b",
+            "api_key": "",
+            "kind": "openai_compat",
+        }
+        config.configure_byok(local)
+        cfg = router.provider_configs()["byok"]
+        self.assertFalse(cfg["requires_key"])
+        self.assertTrue(cfg["has_key"])
+        self.assertTrue(cfg["configured"])
+
+    def test_non_loopback_http_profile_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "HTTPS"):
+            config.configure_byok({
+                "label": "Unsafe remote",
+                "base_url": "http://example.com/v1",
+                "model": "model",
+                "api_key": "test-key",
+                "kind": "openai_compat",
+            })
+
     def test_tool_registry_loads_nexus_capabilities(self):
         registry = ToolRegistry(approval_callback=lambda _: False)
         names = {item["function"]["name"] for item in registry.definitions}
