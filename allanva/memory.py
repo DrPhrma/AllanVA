@@ -89,23 +89,30 @@ class Memory:
             )
         ]
         if embedding_pk != ["message_id", "provider", "model"]:
-            self.db.execute("""CREATE TABLE message_embeddings_new (
-                message_id INTEGER NOT NULL,
-                provider TEXT NOT NULL,
-                model TEXT NOT NULL,
-                dimensions INTEGER NOT NULL,
-                vector_json TEXT NOT NULL,
-                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                PRIMARY KEY(message_id, provider, model),
-                FOREIGN KEY(message_id) REFERENCES messages(id) ON DELETE CASCADE)""")
-            self.db.execute(
-                "INSERT OR REPLACE INTO message_embeddings_new "
-                "(message_id,provider,model,dimensions,vector_json,created_at) "
-                "SELECT message_id,provider,model,dimensions,vector_json,created_at "
-                "FROM message_embeddings"
-            )
-            self.db.execute("DROP TABLE message_embeddings")
-            self.db.execute("ALTER TABLE message_embeddings_new RENAME TO message_embeddings")
+            self.db.execute("BEGIN IMMEDIATE")
+            try:
+                self.db.execute("DROP TABLE IF EXISTS message_embeddings_new")
+                self.db.execute("""CREATE TABLE message_embeddings_new (
+                    message_id INTEGER NOT NULL,
+                    provider TEXT NOT NULL,
+                    model TEXT NOT NULL,
+                    dimensions INTEGER NOT NULL,
+                    vector_json TEXT NOT NULL,
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    PRIMARY KEY(message_id, provider, model),
+                    FOREIGN KEY(message_id) REFERENCES messages(id) ON DELETE CASCADE)""")
+                self.db.execute(
+                    "INSERT OR REPLACE INTO message_embeddings_new "
+                    "(message_id,provider,model,dimensions,vector_json,created_at) "
+                    "SELECT message_id,provider,model,dimensions,vector_json,created_at "
+                    "FROM message_embeddings"
+                )
+                self.db.execute("DROP TABLE message_embeddings")
+                self.db.execute("ALTER TABLE message_embeddings_new RENAME TO message_embeddings")
+                self.db.commit()
+            except Exception:
+                self.db.rollback()
+                raise
         self.db.execute("CREATE INDEX IF NOT EXISTS message_embeddings_lookup "
                         "ON message_embeddings(provider,model,message_id)")
         self.db.execute("""CREATE TABLE IF NOT EXISTS agent_runs (
