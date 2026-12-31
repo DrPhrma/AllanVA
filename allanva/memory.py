@@ -222,6 +222,7 @@ class Memory:
 
     def clear(self):
         self.db.execute("DELETE FROM messages")
+        self.db.execute("DELETE FROM conversation_summary")
         self.db.commit()
 
     def close(self):
