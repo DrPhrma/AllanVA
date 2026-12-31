@@ -163,7 +163,7 @@ class ToolRegistry:
                           "add_music_to_playlist", "open_connectivity_settings",
                           "browser_navigate", "browser_snapshot", "browser_click",
                           "browser_fill", "browser_press", "inspect_screen",
-                          "tap_text", "type_text", "press_key", "manage_app_allowlist"}:
+                          "tap_text", "type_text", "press_key", "manage_app_allowlist", "compose_email_draft"}:
                 base.append({"name": name, "risk": "code_device_or_external_action",
                              "approval": "required_each_time"})
             else:
