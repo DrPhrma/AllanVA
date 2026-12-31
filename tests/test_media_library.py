@@ -87,7 +87,7 @@ class MediaLibraryTests(unittest.TestCase):
         outside = os.path.join(self.temp.name, "..", "outside-track.mp3")
         playlist = os.path.join(directory, "Unsafe.m3u8")
         with open(playlist, "w", encoding="utf-8") as handle:
-            handle.write("#EXTM3U\\n" + os.path.realpath(outside) + "\\n")
+            handle.write("#EXTM3U\n" + os.path.realpath(outside) + "\n")
         parsed = media_library._read_playlist(playlist, os.path.realpath(self.temp.name))
         self.assertTrue(parsed["ok"])
         self.assertEqual(parsed["count"], 0)
@@ -97,7 +97,7 @@ class MediaLibraryTests(unittest.TestCase):
         os.makedirs(directory)
         target = os.path.join(directory, "real.m3u8")
         with open(target, "w", encoding="utf-8") as handle:
-            handle.write("#EXTM3U\\n")
+            handle.write("#EXTM3U\n")
         link = os.path.join(directory, "linked.m3u8")
         try:
             os.symlink(target, link)
