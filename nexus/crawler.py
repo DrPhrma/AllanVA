@@ -208,6 +208,7 @@ def _save_pdf(r, folder, hashes):
         return None
     tmp = os.path.join(folder, ".part")
     h = hashlib.sha256()
+    oversized = False
     try:
         with open(tmp, "wb") as f:
             f.write(first)
@@ -216,7 +217,8 @@ def _save_pdf(r, folder, hashes):
             for c in it:
                 size += len(c)
                 if size > MAX_PDF:
-                    return {"skipped": "larger than 60 MB"}
+                    oversized = True
+                    break
                 f.write(c)
                 h.update(c)
     except KeyboardInterrupt:
@@ -225,6 +227,12 @@ def _save_pdf(r, folder, hashes):
         except FileNotFoundError:
             pass
         raise
+    if oversized:
+        try:
+            os.remove(tmp)
+        except FileNotFoundError:
+            pass
+        return {"skipped": "larger than 60 MB"}
     digest = h.hexdigest()
     if digest in hashes:
         os.remove(tmp)
