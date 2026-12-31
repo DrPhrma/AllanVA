@@ -97,7 +97,7 @@ def add_reminder(title: str, due_at: str) -> dict:
 
 
 def list_reminders(limit: int = 50, include_sent: bool = False) -> dict:
-    count = max(1, min(int(limit), 100))
+    count = max(1, min(int(limit), 500))
     conn = _connect()
     try:
         sql = "SELECT id,title,due_at,status,sent_at,attempts,last_error FROM reminders"
