@@ -40,6 +40,20 @@ The current priority is to complete the Termux runtime before beginning Android 
 - Workspace coding discovery: bounded project inspection and literal source search are implemented, scoped to the dedicated AllanVA workspace; likely secret files and symlinks are excluded.
 - Coding workflow: the agent is instructed to inspect, search, read relevant files, request approval for focused writes, and run approved Python compile/tests. Git status/diff/log checks remain fixed operations within the workspace.
 
+## Phone-wide assistant capability target
+
+The Termux agent is intended to accept natural-language requests across supported Android capabilities, rather than expose only isolated CLI commands. The agent must identify the target app, resolve the requested content, check available permissions/integrations, and report whether an action was completed, needs approval, or is unsupported.
+
+Target capability families:
+
+1. **Device controls:** volume levels and audio streams, brightness, flashlight, connectivity state, battery, clipboard, notifications, speech and app launching. Prefer Termux:API for supported operations; use Shizuku/ADB only for explicitly supported, consented operations. Detect missing bridges and permissions before attempting actions.
+2. **Music and media:** search local audio metadata and playlists; find tracks by title/artist/genre/mood; create or modify playlists; queue or open tracks in a selected music app. Local media operations can use Android media access where granted. Streaming-service playlist operations require a documented provider API and user-authorized account connection. Do not claim a playlist was created unless the provider confirms it.
+3. **Messages and conversations:** search content that the user has explicitly made available, such as user-selected exports or supported notification history. Open a matching conversation through a supported app link where possible. Private chat databases and other apps' protected storage are not accessible by default; never bypass app sandboxing or collect messages silently.
+4. **App-aware actions:** app discovery, opening, search/deep links, and supported in-app workflows. Each app integration must declare what it can read and change, use official APIs/deep links where available, and request confirmation before sending, deleting, purchasing, or publishing.
+5. **Cross-app search:** combine permitted local files, indexed media metadata, user-provided exports, and connected service APIs into one natural-language search experience. Return source and access limitations with results.
+
+These are product targets, not a claim that every provider integration already exists. Each capability must have an implementation, explicit permission model, tests, and a truthful availability check before it is marked complete.
+
 ## Remaining Termux completion work
 
 1. Review and harden every NEXUS tool's argument validation, permission classification and audit handling.
