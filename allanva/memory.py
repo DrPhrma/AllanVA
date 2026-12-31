@@ -67,6 +67,15 @@ class Memory:
             vector_json TEXT NOT NULL,
             created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
             FOREIGN KEY(message_id) REFERENCES messages(id) ON DELETE CASCADE)""")
+        self.db.execute("""CREATE TABLE IF NOT EXISTS agent_runs (
+            run_id TEXT PRIMARY KEY,
+            status TEXT NOT NULL,
+            messages_json TEXT NOT NULL,
+            current_tool_json TEXT NOT NULL DEFAULT '',
+            metadata_json TEXT NOT NULL DEFAULT '{}',
+            last_error TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)""")
         self._fts_available = self._setup_history_index()
         self.db.commit()
 
@@ -350,6 +359,78 @@ class Memory:
             for score, row in ranked[:max(1, min(int(limit), 12))]
         ]
 
+    def create_agent_run(self, messages: list[dict], metadata: dict | None = None) -> str:
+        import uuid
+        run_id = uuid.uuid4().hex[:16]
+        self.save_agent_run(run_id, messages, status="running",
+                            metadata=metadata or {}, create=True)
+        return run_id
+
+    def save_agent_run(self, run_id: str, messages: list[dict], status: str = "running",
+                       current_tool: dict | None = None,
+                       metadata: dict | None = None, last_error: str = "",
+                       create: bool = False) -> None:
+        allowed = {"running", "model_call", "tool_started", "paused", "failed", "completed"}
+        if status not in allowed:
+            raise ValueError("Invalid agent run status.")
+        if not isinstance(messages, list):
+            raise ValueError("Agent run messages must be a list.")
+        serialized = _redact_secrets(json.dumps(messages, ensure_ascii=False))
+        if len(serialized.encode("utf-8")) > 1024 * 1024:
+            raise ValueError("Agent run context exceeds the 1 MiB storage limit.")
+        tool_json = _redact_secrets(json.dumps(current_tool, ensure_ascii=False)) if current_tool else ""
+        metadata_json = _redact_secrets(json.dumps(metadata or {}, ensure_ascii=False))
+        if len(tool_json) > 12000 or len(metadata_json) > 12000:
+            raise ValueError("Agent run metadata is too large.")
+        if create:
+            self.db.execute(
+                "INSERT INTO agent_runs(run_id,status,messages_json,current_tool_json,metadata_json,last_error) "
+                "VALUES(?,?,?,?,?,?)",
+                (run_id, status, serialized, tool_json, metadata_json, str(last_error)[:500]),
+            )
+        else:
+            cur = self.db.execute(
+                "UPDATE agent_runs SET status=?,messages_json=?,current_tool_json=?,"
+                "metadata_json=?,last_error=?,updated_at=CURRENT_TIMESTAMP WHERE run_id=?",
+                (status, serialized, tool_json, metadata_json, str(last_error)[:500], run_id),
+            )
+            if cur.rowcount == 0:
+                raise ValueError("Agent run was not found.")
+        self.db.commit()
+
+    def load_agent_run(self, run_id: str) -> dict | None:
+        row = self.db.execute(
+            "SELECT run_id,status,messages_json,current_tool_json,metadata_json,last_error,created_at,updated_at "
+            "FROM agent_runs WHERE run_id=?", (str(run_id),)
+        ).fetchone()
+        if not row:
+            return None
+        try:
+            messages = json.loads(row[2])
+            current_tool = json.loads(row[3]) if row[3] else None
+            metadata = json.loads(row[4]) if row[4] else {}
+        except (ValueError, TypeError):
+            raise ValueError("Stored agent run is damaged and cannot be resumed.")
+        if not isinstance(messages, list) or not isinstance(metadata, dict):
+            raise ValueError("Stored agent run has an invalid structure.")
+        return {"run_id": row[0], "status": row[1], "messages": messages,
+                "current_tool": current_tool, "metadata": metadata,
+                "last_error": row[5], "created_at": row[6], "updated_at": row[7]}
+
+    def list_agent_runs(self, limit: int = 20) -> list[dict]:
+        count = max(1, min(int(limit), 50))
+        rows = self.db.execute(
+            "SELECT run_id,status,last_error,created_at,updated_at FROM agent_runs "
+            "ORDER BY updated_at DESC LIMIT ?", (count,)
+        ).fetchall()
+        return [{"run_id": row[0], "status": row[1], "last_error": row[2],
+                 "created_at": row[3], "updated_at": row[4]} for row in rows]
+
+    def clear_agent_run(self, run_id: str) -> bool:
+        cur = self.db.execute("DELETE FROM agent_runs WHERE run_id=?", (str(run_id),))
+        self.db.commit()
+        return cur.rowcount > 0
+
     def record_tool_event(self, tool: str, outcome: str, details: dict):
         safe_details = _redact_secrets(json.dumps(details, ensure_ascii=False))
         self.db.execute(
@@ -388,6 +469,7 @@ class Memory:
     def clear(self):
         self.db.execute("DELETE FROM messages")
         self.db.execute("DELETE FROM message_embeddings")
+        self.db.execute("DELETE FROM agent_runs")
         self.db.execute("DELETE FROM conversation_summary")
         self.db.commit()
 
