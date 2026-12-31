@@ -8,7 +8,7 @@ from nexus import communications
 class EmailDraftComposerTests(unittest.TestCase):
     def test_opens_prefilled_draft_without_sending_or_returning_body(self):
         process = Mock(returncode=0, stdout="", stderr="")
-        body = "Please review this draft.\\nThanks!"
+        body = "Please review this draft.\nThanks!"
         with patch.object(communications.shutil, "which", return_value="/usr/bin/termux-open"), patch(
             "nexus.communications.subprocess.run", return_value=process
         ) as run:
@@ -31,7 +31,7 @@ class EmailDraftComposerTests(unittest.TestCase):
 
     def test_rejects_header_injection_and_invalid_recipients(self):
         self.assertFalse(communications.compose_email_draft({
-            "to": "person@example.com", "subject": "Hi\\r\\nBcc: hidden@example.com"
+            "to": "person@example.com", "subject": "Hi\r\nBcc: hidden@example.com"
         })["ok"])
         self.assertFalse(communications.compose_email_draft({
             "to": "not-an-email", "subject": "Hi"
