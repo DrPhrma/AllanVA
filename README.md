@@ -106,6 +106,19 @@ No provider key is copied into source files, tool audit events, Git history or s
 
 For OCR and scanned PDFs, install the Tesseract and Poppler packages. For voice, battery, clipboard, notifications, text-to-speech and background diagnostics scheduling, install the Termux:API Android companion app from the same trusted source as Termux, install the `termux-api` package, and grant Android permissions only when needed. Android's JobScheduler enforces a minimum periodic interval of 15 minutes, and actual execution timing is controlled by Android. For shared-storage features, run `termux-setup-storage` and grant the permission. Git and media helpers use the packages installed by the setup script.
 
+## Shizuku setup for advanced Android controls
+
+Shizuku is optional. AllanVA detects whether the `rish` terminal bridge is installed, provides a guided setup tool, and has a separate explicit authorization check. It does not pair devices, start Shizuku, or grant permissions silently.
+
+1. Install Shizuku from its official source and open it.
+2. On Android 11 or newer, enable Developer options and Wireless debugging.
+3. In Shizuku, tap **Pairing**. In Android Wireless debugging, choose **Pair device with pairing code** and enter that code in the Shizuku pairing notification.
+4. Return to Shizuku and tap **Start**. Pairing alone does not start the service. After a reboot, check whether the service needs to be started again.
+5. In Shizuku, open **Use Shizuku in terminal apps** and follow its current instructions to install the `rish` script into Termux. Use the instructions shown by the installed Shizuku app rather than an untrusted script download.
+6. In AllanVA, ask for the Shizuku setup guide, then explicitly run `verify_shizuku_access`. Review and grant the Android permission prompt for Termux only if you intended to authorize it.
+
+On Android versions without Wireless debugging, Shizuku requires a supported root or computer-assisted ADB start method. Shizuku does not grant access to every app's private storage, chats, or account data. A working bridge only enables the Android operations AllanVA has explicitly implemented and tested.
+
 ## Local data
 
 AllanVA's encrypted vault and conversation history remain under `~/.allanva`. NEXUS compatibility indexes, logs, memory and session data remain under `~/.nexus`. No old NEXUS plaintext API key is imported. These local data directories are ignored by Git.
