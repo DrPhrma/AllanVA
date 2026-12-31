@@ -15,6 +15,8 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+from nexus import phone
+
 HOME = Path.home()
 DATA_DIR = HOME / ".nexus"
 DB_PATH = DATA_DIR / "reminders.sqlite3"
@@ -207,6 +209,115 @@ def dispatch_due(now: datetime | None = None, notifier=None) -> dict:
             "checked_at": current.isoformat()}
 
 
+def _ics_escape(value: str) -> str:
+    return (str(value).replace("\\\\", "\\\\\\\\")
+            .replace(";", "\\\\;").replace(",", "\\\\,")
+            .replace("\\r\\n", "\\\\n").replace("\\n", "\\\\n")
+            .replace("\\r", ""))
+
+
+def _fold_ics_line(line: str) -> str:
+    raw = line.encode("utf-8")
+    chunks = []
+    first = True
+    while raw:
+        limit = 75 if first else 74
+        cut = min(limit, len(raw))
+        while cut < len(raw) and cut > 0 and (raw[cut] & 0xC0) == 0x80:
+            cut -= 1
+        if cut == 0:
+            cut = min(limit, len(raw))
+        chunks.append(raw[:cut].decode("utf-8"))
+        raw = raw[cut:]
+        if raw:
+            raw = b" " + raw
+        first = False
+    return "\\r\\n".join(chunks)
+
+
+def _ics_target(path: str | None) -> Path:
+    shared = Path(phone.SHARED).expanduser()
+    roots = [shared, DATA_DIR]
+    if path and str(path).strip():
+        target = Path(path).expanduser()
+        if not target.is_absolute():
+            target = Path.cwd() / target
+    else:
+        root = shared if shared.exists() else DATA_DIR
+        target = root / ("Download/AllanVA/reminders.ics" if shared.exists()
+                         else "exports/reminders.ics")
+    raw_target = Path(os.path.abspath(str(target)))
+    allowed = False
+    for root in roots:
+        raw_root = Path(os.path.abspath(str(root)))
+        root_real = root.resolve()
+        for candidate in (raw_root, root_real):
+            try:
+                relative = raw_target.parent.relative_to(candidate)
+            except ValueError:
+                continue
+            probe = candidate
+            for part in relative.parts:
+                probe = probe / part
+                if probe.exists() and probe.is_symlink():
+                    raise ReminderError("Calendar export path cannot traverse symbolic links.")
+            allowed = True
+            break
+        if allowed:
+            break
+    if not allowed:
+        raise ReminderError("Calendar export must be inside shared phone storage or the NEXUS data folder.")
+    if raw_target.suffix.lower() != ".ics":
+        raise ReminderError("Calendar export filename must end in .ics.")
+    if raw_target.exists() or raw_target.is_symlink():
+        raise ReminderError("Calendar export already exists. Choose a new filename.")
+    raw_target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    return raw_target
+
+
+def export_reminders_ics(path: str | None = None, include_sent: bool = False) -> dict:
+    target = _ics_target(path)
+    items = list_reminders(100, include_sent=include_sent)["reminders"]
+    now = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    lines = [
+        "BEGIN:VCALENDAR", "VERSION:2.0",
+        "PRODID:-//AllanVA//Local Reminders//EN",
+        "CALSCALE:GREGORIAN", "METHOD:PUBLISH",
+    ]
+    for item in items:
+        due = datetime.fromisoformat(item["due_at"]).astimezone(timezone.utc)
+        lines.extend([
+            "BEGIN:VEVENT",
+            "UID:allanva-reminder-%s@local" % item["id"],
+            "DTSTAMP:" + now,
+            "DTSTART:" + due.strftime("%Y%m%dT%H%M%SZ"),
+            "SUMMARY:" + _ics_escape(item["title"]),
+            "DESCRIPTION:" + _ics_escape("Created by AllanVA. Local notification delivery is best-effort."),
+            "STATUS:CONFIRMED",
+            "END:VEVENT",
+        ])
+    lines.append("END:VCALENDAR")
+    payload = ("\\r\\n".join(_fold_ics_line(line) for line in lines) + "\\r\\n").encode("utf-8")
+    fd, temporary = tempfile.mkstemp(prefix=".allanva-reminders-", dir=str(target.parent))
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            os.fchmod(handle.fileno(), 0o600)
+            handle.write(payload)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, target)
+        os.chmod(target, 0o600)
+    except Exception:
+        try:
+            os.unlink(temporary)
+        except OSError:
+            pass
+        raise
+    return {"ok": True, "path": str(target), "events": len(items),
+            "bytes": len(payload), "format": "iCalendar 2.0",
+            "note": "Import this file into your calendar app. This is an export, not live account sync."}
+
+
 def manage_reminders(args: dict) -> dict:
     action = str(args.get("action") or "list").lower()
     if action == "add":
@@ -221,6 +332,8 @@ def manage_reminders(args: dict) -> dict:
             pending = list_reminders(1)["count"]
             result["scheduler"] = schedule_reminders() if pending else cancel_reminder_schedule()
         return result
+    if action == "export":
+        return export_reminders_ics(args.get("path"), bool(args.get("include_sent", False)))
     return list_reminders(args.get("limit", 50))
 
 
@@ -232,11 +345,11 @@ SCHEMAS = [{
         "parameters": {
             "type": "object",
             "properties": {
-                "action": {"type": "string", "enum": ["add", "list", "delete"]},
+                "action": {"type": "string", "enum": ["add", "list", "delete", "export"]},
                 "title": {"type": "string"},
                 "due_at": {"type": "string"},
                 "id": {"type": "integer"},
-                "limit": {"type": "integer"},
+                "limit": {"type": "integer"},\n                "path": {"type": "string"},\n                "include_sent": {"type": "boolean"},
             },
             "required": ["action"],
         },
