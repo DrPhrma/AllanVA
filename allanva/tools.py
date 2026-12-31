@@ -423,9 +423,6 @@ class ToolRegistry:
                 records.append((target, backup_path))
                 os.replace(staged_path, target)
 
-            for _, backup_path in records:
-                if backup_path is not None and backup_path.exists():
-                    backup_path.unlink()
         except Exception as exc:
             rollback_errors = []
             for target, backup_path in reversed(records):
@@ -450,6 +447,15 @@ class ToolRegistry:
             if isinstance(exc, ToolError):
                 raise
             raise ToolError(f"Batch write failed; previous files were restored: {type(exc).__name__}") from exc
+
+        # Backup cleanup is deliberately outside the rollback-protected block:
+        # a cleanup failure must never trigger a rollback after backups are gone.
+        for _, backup_path in records:
+            if backup_path is not None and backup_path.exists():
+                try:
+                    backup_path.unlink()
+                except OSError:
+                    pass
 
         return {
             "approved": True,
