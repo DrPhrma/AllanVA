@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 import os
 import re
-import socket
+from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -97,7 +97,8 @@ def _page(browser, page_index: int = 0):
     return pages[page_index], pages
 
 
-def _route_guard(page, hosts: set[str]):
+@contextmanager
+def _guarded_page(page, hosts: set[str]):
     def guard(route):
         url = route.request.url
         parsed = urlparse(url)
@@ -118,6 +119,13 @@ def _route_guard(page, hosts: set[str]):
         else:
             route.continue_()
     page.route("**/*", guard)
+    try:
+        yield
+    finally:
+        try:
+            page.unroute("**/*", guard)
+        except Exception:
+            pass
 
 
 def _connected(callback):
@@ -177,12 +185,12 @@ def browser_navigate(args: dict) -> dict:
     page_index = args.get("page_index", 0)
     def action(browser, hosts):
         page, pages = _page(browser, page_index)
-        _route_guard(page, hosts)
-        response = page.goto(url, wait_until="domcontentloaded", timeout=20000)
-        return {"ok": bool(response and response.ok), "url": page.url[:1000],
-                "title": page.title()[:200],
-                "status": response.status if response else None,
-                "pages_open": len(pages)}
+        with _guarded_page(page, hosts):
+            response = page.goto(url, wait_until="domcontentloaded", timeout=20000)
+            return {"ok": bool(response and response.ok), "url": page.url[:1000],
+                    "title": page.title()[:200],
+                    "status": response.status if response else None,
+                    "pages_open": len(pages)}
     return _connected(action)
 
 
@@ -190,13 +198,13 @@ def browser_snapshot(args: dict) -> dict:
     page_index = args.get("page_index", 0)
     def action(browser, hosts):
         page, _ = _page(browser, page_index)
-        _route_guard(page, hosts)
-        if (urlparse(page.url).hostname or "").lower().rstrip(".") not in hosts:
-            raise BrowserError("Current tab is not on an allow-listed hostname.")
-        title = page.title()
-        text = page.locator("body").inner_text(timeout=10000)
-        return {"ok": True, "url": page.url[:1000], "title": title[:200],
-                "text": text[:MAX_TEXT], "truncated": len(text) > MAX_TEXT}
+        with _guarded_page(page, hosts):
+            if (urlparse(page.url).hostname or "").lower().rstrip(".") not in hosts:
+                raise BrowserError("Current tab is not on an allow-listed hostname.")
+            title = page.title()
+            text = page.locator("body").inner_text(timeout=10000)
+            return {"ok": True, "url": page.url[:1000], "title": title[:200],
+                    "text": text[:MAX_TEXT], "truncated": len(text) > MAX_TEXT}
     return _connected(action)
 
 
@@ -217,12 +225,12 @@ def browser_click(args: dict) -> dict:
     selector = args.get("selector", "")
     def action(browser, hosts):
         page, _ = _page(browser, page_index)
-        _route_guard(page, hosts)
-        if (urlparse(page.url).hostname or "").lower().rstrip(".") not in hosts:
-            raise BrowserError("Current tab is not on an allow-listed hostname.")
-        locator = _unique_visible(page, selector)
-        locator.click(timeout=10000)
-        return {"ok": True, "clicked": selector[:300], "url": page.url[:1000]}
+        with _guarded_page(page, hosts):
+            if (urlparse(page.url).hostname or "").lower().rstrip(".") not in hosts:
+                raise BrowserError("Current tab is not on an allow-listed hostname.")
+            locator = _unique_visible(page, selector)
+            locator.click(timeout=10000)
+            return {"ok": True, "clicked": selector[:300], "url": page.url[:1000]}
     return _connected(action)
 
 
@@ -234,15 +242,15 @@ def browser_fill(args: dict) -> dict:
         return {"ok": False, "error": "value must be text no longer than 1000 characters."}
     def action(browser, hosts):
         page, _ = _page(browser, page_index)
-        _route_guard(page, hosts)
-        if (urlparse(page.url).hostname or "").lower().rstrip(".") not in hosts:
-            raise BrowserError("Current tab is not on an allow-listed hostname.")
-        locator = _unique_visible(page, selector)
-        kind = locator.evaluate("(el) => (el.tagName + ':' + (el.getAttribute('type') || '')).toLowerCase()")
-        if kind not in {"input:text", "input:search", "input:url", "textarea:"}:
-            raise BrowserError("Only visible text, search, URL and textarea fields can be filled. Password/file/hidden fields are blocked.")
-        locator.fill(value, timeout=10000)
-        return {"ok": True, "filled": selector[:300], "characters": len(value)}
+        with _guarded_page(page, hosts):
+            if (urlparse(page.url).hostname or "").lower().rstrip(".") not in hosts:
+                raise BrowserError("Current tab is not on an allow-listed hostname.")
+            locator = _unique_visible(page, selector)
+            kind = locator.evaluate("(el) => (el.tagName + ':' + (el.getAttribute('type') || '')).toLowerCase()")
+            if kind not in {"input:text", "input:search", "input:url", "textarea:"}:
+                raise BrowserError("Only visible text, search, URL and textarea fields can be filled. Password/file/hidden fields are blocked.")
+            locator.fill(value, timeout=10000)
+            return {"ok": True, "filled": selector[:300], "characters": len(value)}
     return _connected(action)
 
 
@@ -254,12 +262,12 @@ def browser_press(args: dict) -> dict:
         return {"ok": False, "error": "Unsupported key. Use Enter, Tab, Escape, arrows, Home, End, PageDown, PageUp or Space."}
     def action(browser, hosts):
         page, _ = _page(browser, page_index)
-        _route_guard(page, hosts)
-        if (urlparse(page.url).hostname or "").lower().rstrip(".") not in hosts:
-            raise BrowserError("Current tab is not on an allow-listed hostname.")
-        locator = _unique_visible(page, selector)
-        locator.press(key, timeout=10000)
-        return {"ok": True, "pressed": key, "selector": selector[:300]}
+        with _guarded_page(page, hosts):
+            if (urlparse(page.url).hostname or "").lower().rstrip(".") not in hosts:
+                raise BrowserError("Current tab is not on an allow-listed hostname.")
+            locator = _unique_visible(page, selector)
+            locator.press(key, timeout=10000)
+            return {"ok": True, "pressed": key, "selector": selector[:300]}
     return _connected(action)
 
 
