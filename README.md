@@ -260,9 +260,14 @@ AllanVA supports local reminders stored in `~/.nexus/reminders.sqlite3`. Add one
 /remind add "Revise maths" | 2027-01-02T09:00:00+05:30
 /remind list
 /remind delete 1
+/remind export
 ```
 
-The fixed Termux JobScheduler task polls every 15 minutes and posts due reminders through Termux:API. This is best-effort delivery, not an exact alarm; Android battery restrictions, force-stop or missing Termux:API permissions can delay or prevent notifications. Failed deliveries remain pending for retry. Adding/deleting reminders through the AI requires approval.
+The fixed Termux JobScheduler task polls every 15 minutes and posts due reminders through Termux:API. This is best-effort delivery, not an exact alarm; Android battery restrictions, force-stop or missing Termux:API permissions can delay or prevent notifications. Failed deliveries remain pending for retry. Adding/deleting reminders and exporting calendar files through the AI requires approval. `/remind export` creates an iCalendar (.ics) file for manual import into a calendar app; it does not sync an account.
+
+## Email drafts
+
+The approval-gated `compose_email_draft` tool can open the installed Android mail app with a prefilled recipient, CC, subject and body. It never reads inboxes, sends mail or attaches files. The user must review the draft and press Send manually.
 
 ## Local data
 
