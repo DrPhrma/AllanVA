@@ -198,7 +198,7 @@ class ToolRegistry:
                 "install_apk", "download_apk", "download_file", "find_pdfs",
                 "pdf_to_text", "open_file", "open_pdf", "send_notification",
                 "speak_text", "speak_aloud", "listen_speech", "manage_routine",
-                "clipboard", "manage_git", "manage_diagnostics_schedule", "control_device", "create_music_playlist",
+                "clipboard", "manage_git", "manage_diagnostics_schedule", "control_device", "create_music_playlist", "open_connectivity_settings",
             }
             requires_approval = name in approval_tools
             if name == "manage_routine" and arguments.get("action") == "list":
