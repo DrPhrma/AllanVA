@@ -55,7 +55,7 @@ class AgentSemanticMemoryTests(unittest.TestCase):
         self.assertIn("encrypted vault", context)
         self.assertNotIn("school timetable", context)
         self.assertEqual(len(selector.prompts), 1)
-        self.assertIn("untrusted quoted data", selector.prompts[0][0]["content"])
+        self.assertIn("untrusted quoted data", selector.prompts[0][1]["content"])
 
     def test_semantic_fallback_ignores_malformed_model_output(self):
         with tempfile.TemporaryDirectory() as tmp, patch.dict(
