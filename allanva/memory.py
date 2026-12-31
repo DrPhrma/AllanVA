@@ -1,5 +1,6 @@
 """Local SQLite conversation memory and tool audit log."""
 import json
+import math
 import os
 import re
 import sqlite3
@@ -56,6 +57,16 @@ class Memory:
             summary TEXT NOT NULL,
             last_message_id INTEGER NOT NULL DEFAULT 0,
             updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)""")
+        self.db.execute("""CREATE TABLE IF NOT EXISTS memory_settings (
+            key TEXT PRIMARY KEY, value TEXT NOT NULL)""")
+        self.db.execute("""CREATE TABLE IF NOT EXISTS message_embeddings (
+            message_id INTEGER PRIMARY KEY,
+            provider TEXT NOT NULL,
+            model TEXT NOT NULL,
+            dimensions INTEGER NOT NULL,
+            vector_json TEXT NOT NULL,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY(message_id) REFERENCES messages(id) ON DELETE CASCADE)""")
         self._fts_available = self._setup_history_index()
         self.db.commit()
 
@@ -207,6 +218,138 @@ class Memory:
         return [{"role": role, "content": content[:1800], "created_at": created}
                 for role, content, created in rows]
 
+    def set_embeddings(self, enabled: bool, model: str = "", provider: str = "") -> dict:
+        """Opt in/out of remote embedding calls; disabled by default."""
+        if not isinstance(enabled, bool):
+            raise ValueError("enabled must be a boolean.")
+        if enabled:
+            selected_model = str(model or "").strip()
+            selected_provider = str(provider or "").strip().lower()
+            if not selected_model or len(selected_model) > 160:
+                raise ValueError("Enter an embedding model ID (1 to 160 characters).")
+            if not selected_provider:
+                raise ValueError("An active provider name is required.")
+            self.db.execute(
+                "INSERT INTO memory_settings(key,value) VALUES('embeddings_enabled','1') "
+                "ON CONFLICT(key) DO UPDATE SET value='1'"
+            )
+            self.db.execute(
+                "INSERT INTO memory_settings(key,value) VALUES('embedding_model',?) "
+                "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (selected_model,)
+            )
+            self.db.execute(
+                "INSERT INTO memory_settings(key,value) VALUES('embedding_provider',?) "
+                "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (selected_provider,)
+            )
+        else:
+            self.db.execute(
+                "INSERT INTO memory_settings(key,value) VALUES('embeddings_enabled','0') "
+                "ON CONFLICT(key) DO UPDATE SET value='0'"
+            )
+            self.db.execute("DELETE FROM message_embeddings")
+        self.db.commit()
+        return self.embedding_settings()
+
+    def embedding_settings(self) -> dict:
+        rows = dict(self.db.execute(
+            "SELECT key,value FROM memory_settings WHERE key IN "
+            "('embeddings_enabled','embedding_model','embedding_provider')"
+        ).fetchall())
+        count = self.db.execute("SELECT COUNT(*) FROM message_embeddings").fetchone()[0]
+        return {
+            "enabled": rows.get("embeddings_enabled") == "1",
+            "model": rows.get("embedding_model", ""),
+            "provider": rows.get("embedding_provider", ""),
+            "indexed_messages": int(count),
+            "privacy": "When enabled, older redacted conversation turns and each search query are sent to the configured embedding provider.",
+        }
+
+    def embedding_candidates(self, provider: str, model: str, limit: int = 24,
+                             exclude_recent: int = 24) -> list[dict]:
+        count = max(1, min(int(limit), 48))
+        keep = max(8, min(int(exclude_recent), 100))
+        cutoff = self.db.execute(
+            "SELECT id FROM messages ORDER BY id DESC LIMIT 1 OFFSET ?", (keep - 1,)
+        ).fetchone()
+        if not cutoff:
+            return []
+        rows = self.db.execute(
+            "SELECT m.id,m.content FROM messages m LEFT JOIN message_embeddings e "
+            "ON e.message_id=m.id AND e.provider=? AND e.model=? "
+            "WHERE m.id<? AND e.message_id IS NULL ORDER BY m.id DESC LIMIT ?",
+            (provider, model, int(cutoff[0]), count),
+        ).fetchall()
+        return [{"id": int(row[0]), "content": row[1][:1800]} for row in rows]
+
+    def save_embedding(self, message_id: int, provider: str, model: str,
+                       vector: list[float]) -> None:
+        if not isinstance(vector, list) or not 8 <= len(vector) <= 4096:
+            raise ValueError("Embedding vector dimensions are invalid.")
+        clean = []
+        for value in vector:
+            number = float(value)
+            if not math.isfinite(number):
+                raise ValueError("Embedding contains a non-finite value.")
+            clean.append(number)
+        self.db.execute(
+            "INSERT INTO message_embeddings(message_id,provider,model,dimensions,vector_json) "
+            "VALUES(?,?,?,?,?) ON CONFLICT(message_id) DO UPDATE SET "
+            "provider=excluded.provider,model=excluded.model,dimensions=excluded.dimensions,"
+            "vector_json=excluded.vector_json,created_at=CURRENT_TIMESTAMP",
+            (int(message_id), str(provider), str(model), len(clean),
+             json.dumps(clean, separators=(",", ":"))),
+        )
+        self.db.commit()
+
+    def search_embeddings(self, vector: list[float], provider: str, model: str,
+                          limit: int = 6, exclude_recent: int = 24,
+                          minimum_score: float = 0.25) -> list[dict]:
+        if not isinstance(vector, list) or not vector:
+            return []
+        query = [float(value) for value in vector]
+        if any(not math.isfinite(value) for value in query):
+            return []
+        qnorm = math.sqrt(sum(value * value for value in query))
+        if not qnorm:
+            return []
+        keep = max(8, min(int(exclude_recent), 100))
+        cutoff = self.db.execute(
+            "SELECT id FROM messages ORDER BY id DESC LIMIT 1 OFFSET ?", (keep - 1,)
+        ).fetchone()
+        if not cutoff:
+            return []
+        rows = self.db.execute(
+            "SELECT m.id,m.role,m.content,m.created_at,e.dimensions,e.vector_json "
+            "FROM message_embeddings e JOIN messages m ON m.id=e.message_id "
+            "WHERE e.provider=? AND e.model=? AND m.id<? ORDER BY m.id DESC LIMIT 2000",
+            (str(provider), str(model), int(cutoff[0])),
+        ).fetchall()
+        ranked = []
+        for row in rows:
+            if int(row[4]) != len(query):
+                continue
+            try:
+                candidate = json.loads(row[5])
+                if not isinstance(candidate, list) or len(candidate) != len(query):
+                    continue
+                values = [float(value) for value in candidate]
+                if any(not math.isfinite(value) for value in values):
+                    continue
+                norm = math.sqrt(sum(value * value for value in values))
+                if not norm:
+                    continue
+                score = sum(a * b for a, b in zip(query, values)) / (qnorm * norm)
+            except (ValueError, TypeError, json.JSONDecodeError):
+                continue
+            if score >= float(minimum_score):
+                ranked.append((score, row))
+        ranked.sort(key=lambda item: (item[0], int(item[1][0])), reverse=True)
+        return [
+            {"id": int(row[0]), "role": row[1], "content": row[2][:1800],
+             "created_at": row[3], "similarity": round(score, 4)}
+            for score, row in ranked[:max(1, min(int(limit), 12))]
+        ]
+
     def record_tool_event(self, tool: str, outcome: str, details: dict):
         safe_details = _redact_secrets(json.dumps(details, ensure_ascii=False))
         self.db.execute(
@@ -244,6 +387,7 @@ class Memory:
 
     def clear(self):
         self.db.execute("DELETE FROM messages")
+        self.db.execute("DELETE FROM message_embeddings")
         self.db.execute("DELETE FROM conversation_summary")
         self.db.commit()
 
