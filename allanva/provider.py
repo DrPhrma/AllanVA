@@ -154,3 +154,42 @@ class OpenAICompatible:
         if not isinstance(content, str):
             raise ProviderError("Provider response did not contain text.")
         return content
+
+
+class NativeBYOK:
+    """Use the native Gemini/Anthropic adapter already provided by NEXUS."""
+
+    def __init__(self, config: dict):
+        self.kind = str(config.get("kind") or "").strip().lower()
+        if self.kind not in {"anthropic", "gemini"}:
+            raise ProviderError("Native provider type is unsupported.")
+        if not config.get("api_key") or not config.get("model"):
+            raise ProviderError("Provider model and API key are required.")
+
+    def complete_message(self, messages: list[dict], temperature: float = 0.4,
+                         tools: list[dict] | None = None) -> dict:
+        try:
+            from nexus import config as nexus_config, router
+            active = nexus_config.get_active_byok_name()
+            result = router.route_chat(
+                messages, provider=active, tools=tools,
+                allow_fallback=False, temperature=temperature,
+            )
+        except Exception as exc:
+            raise ProviderError(
+                f"Native provider request failed: {type(exc).__name__}."
+            ) from exc
+        if not result.get("ok"):
+            attempts = result.get("attempts") or []
+            detail = "; ".join(str(item) for item in attempts[:2])
+            raise ProviderError(detail or result.get("error") or "Native provider request failed.")
+        message = result.get("message")
+        if not isinstance(message, dict):
+            raise ProviderError("Native provider returned an invalid assistant message.")
+        return message
+
+    def complete(self, messages: list[dict], temperature: float = 0.4) -> str:
+        content = self.complete_message(messages, temperature=temperature).get("content")
+        if not isinstance(content, str):
+            raise ProviderError("Provider response did not contain text.")
+        return content
