@@ -9,9 +9,7 @@ class AndroidForegroundUITests(unittest.TestCase):
         import json
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / ".nexus" / "android_allowed_packages.json"
-            with patch.object(android_actions, "ALLOWLIST_FILE", path), \\
-                 patch.object(android_actions, "ALLOWED_PACKAGES",
-                              set(android_actions.DEFAULT_ALLOWED_PACKAGES)):
+            with patch.object(android_actions, "ALLOWLIST_FILE", path), patch.object(android_actions, "ALLOWED_PACKAGES", set(android_actions.DEFAULT_ALLOWED_PACKAGES)):
                 added = android_actions.manage_app_allowlist("add", "com.example.demo")
                 self.assertTrue(added["ok"])
                 self.assertIn("com.example.demo", json.loads(path.read_text()))
