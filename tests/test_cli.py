@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import patch
 import httpx
-from allanva.cli import valid_base_url, discover_models, recommended_model, ProviderSetupError
+from allanva.cli import valid_base_url, discover_models, recommended_model, validate_provider_profile, ProviderSetupError
 
 class URLValidationTests(unittest.TestCase):
     def test_accepts_https_endpoint(self):
@@ -46,6 +46,51 @@ class URLValidationTests(unittest.TestCase):
         with patch("allanva.cli.httpx.get", return_value=response):
             self.assertEqual(discover_models("https://api.example.test/v1", "key"), [])
 
+
+    def test_validates_anthropic_native_key_and_selected_model(self):
+        response = httpx.Response(
+            200, json={"data": [{"id": "claude-test"}]},
+            request=httpx.Request("GET", "https://api.anthropic.com/v1/models"),
+        )
+        profile = {
+            "kind": "anthropic", "base_url": "https://api.anthropic.com/v1",
+            "model": "claude-test", "api_key": "hidden-test-key",
+        }
+        with patch("allanva.cli.httpx.get", return_value=response) as request:
+            result = validate_provider_profile(profile)
+        self.assertTrue(result["ok"])
+        self.assertTrue(result["model_verified"])
+        self.assertEqual(request.call_args.kwargs["headers"]["x-api-key"], "hidden-test-key")
+        self.assertNotIn("hidden-test-key", request.call_args.args[0])
+
+    def test_validates_gemini_native_model_without_key_in_url(self):
+        response = httpx.Response(
+            200, json={"models": [{"name": "models/gemini-test"}]},
+            request=httpx.Request("GET", "https://generativelanguage.googleapis.com/v1beta/models"),
+        )
+        profile = {
+            "kind": "gemini", "base_url": "https://generativelanguage.googleapis.com/v1beta",
+            "model": "gemini-test", "api_key": "hidden-gemini-key",
+        }
+        with patch("allanva.cli.httpx.get", return_value=response) as request:
+            result = validate_provider_profile(profile)
+        self.assertTrue(result["ok"])
+        self.assertEqual(request.call_args.kwargs["headers"]["x-goog-api-key"], "hidden-gemini-key")
+        self.assertNotIn("hidden-gemini-key", request.call_args.args[0])
+
+    def test_provider_validation_reports_unavailable_model(self):
+        response = httpx.Response(
+            200, json={"data": [{"id": "available-model"}]},
+            request=httpx.Request("GET", "https://api.example.test/v1/models"),
+        )
+        profile = {
+            "kind": "openai_compat", "base_url": "https://api.example.test/v1",
+            "model": "missing-model", "api_key": "hidden-key",
+        }
+        with patch("allanva.cli.httpx.get", return_value=response):
+            result = validate_provider_profile(profile)
+        self.assertFalse(result["ok"])
+        self.assertFalse(result["model_verified"])
 
     def test_model_discovery_rejects_invalid_api_key(self):
         response = httpx.Response(
