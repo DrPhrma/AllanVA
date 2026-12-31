@@ -56,5 +56,27 @@ class BrowserAllowlistTests(unittest.TestCase):
         self.assertTrue(result["cancelled"])
 
 
+    def test_allowlist_update_rejects_symlinked_temp_and_config(self):
+        outside = Path(self.temp.name) / "outside.json"
+        outside.write_text('{"allowed_hosts":["evil.example"]}')
+        self.config_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        temp = self.config_file.with_suffix(".tmp")
+        temp.symlink_to(outside)
+        with self.assertRaisesRegex(browser.BrowserError, "temporary file"):
+            browser.update_allowlist("docs.example.com")
+        temp.unlink()
+        self.config_file.symlink_to(outside)
+        with self.assertRaisesRegex(browser.BrowserError, "symlinked browser allow-list"):
+            browser.update_allowlist("docs.example.com")
+        self.assertIn("evil.example", outside.read_text())
+
+    def test_allowlist_read_fails_closed_for_symlinked_config(self):
+        outside = Path(self.temp.name) / "outside.json"
+        outside.write_text('{"allowed_hosts":["docs.example.com"]}')
+        self.config_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self.config_file.symlink_to(outside)
+        self.assertEqual(browser.allowed_hosts(), [])
+
+
 if __name__ == "__main__":
     unittest.main()
