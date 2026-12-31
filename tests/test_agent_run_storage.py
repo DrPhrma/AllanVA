@@ -86,5 +86,44 @@ class AgentRunStorageTests(unittest.TestCase):
         self.assertEqual(self.memory.list_agent_runs(), [])
 
 
+    def test_browser_fill_and_pending_tool_values_are_redacted(self):
+        private_value = "search for private account"
+        messages = [{
+            "role": "assistant", "content": None, "tool_calls": [
+                {"id": "fill-call", "type": "function", "function": {
+                    "name": "browser_fill",
+                    "arguments": json.dumps({"selector": "#search", "value": private_value}),
+                }},
+                {"id": "nav-call", "type": "function", "function": {
+                    "name": "browser_navigate",
+                    "arguments": json.dumps({"url": "https://example.com/path?access_token=secret#fragment"}),
+                }},
+            ]
+        }]
+        run_id = self.memory.create_agent_run([{"role": "user", "content": "Continue."}])
+        self.memory.save_agent_run(
+            run_id, messages, status="tool_started",
+            current_tool={
+                "id": "fill-call", "name": "browser_fill",
+                "arguments": {"selector": "#search", "value": private_value},
+                "remaining_calls": [
+                    {"id": "email", "name": "compose_email_draft",
+                     "arguments": {"to": ["private@example.com"], "body": "private body"}},
+                    {"id": "clipboard", "name": "clipboard",
+                     "arguments": {"action": "set", "text": "clipboard secret"}},
+                ],
+            },
+        )
+        state = self.memory.load_agent_run(run_id)
+        stored = str(state)
+        for private in (private_value, "access_token", "secret", "private@example.com",
+                        "private body", "clipboard secret", "#fragment"):
+            self.assertNotIn(private, stored)
+        self.assertIn("[redacted]", stored)
+        nav_args = json.loads(state["messages"][0]["tool_calls"][1]["function"]["arguments"])
+        self.assertEqual(nav_args["url"], "https://example.com/path")
+
+
+
 if __name__ == "__main__":
     unittest.main()
