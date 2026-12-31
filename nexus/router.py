@@ -627,7 +627,7 @@ SCHEMAS = [
 ]
 TOOLS = {
     "switch_provider": lambda a: set_active_provider(a.get("provider") or "", a.get("model"), a.get("fallback_order")),
-    "provider_status": lambda a: {"active_provider": get_active_provider()[0], "fallback_chain": get_active_provider()[1], "providers": {k: {"model": v["model"], "base_url": v["base_url"], "configured": v["configured"], "has_key": v["has_key"]} for k, v in provider_configs().items()}, "usage": usage_summary(int(a.get("limit_recent") or 8))},
+    "provider_status": lambda a: {"active_provider": get_active_provider()[0], "fallback_chain": get_active_provider()[1], "providers": {k: {"kind": v["kind"], "model": v["model"], "base_url": v["base_url"], "configured": v["configured"], "has_key": v["has_key"], "daily_token_limit": v.get("daily_token_limit", 0)} for k, v in provider_configs().items()}, "usage": usage_summary(int(a.get("limit_recent") or 8))},
 }
 
 
