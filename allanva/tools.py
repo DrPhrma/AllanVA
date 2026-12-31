@@ -17,6 +17,7 @@ MAX_WRITE_BYTES = 64 * 1024
 MAX_LIST_ITEMS = 200
 MAX_COMMAND_OUTPUT = 12 * 1024
 COMMAND_TIMEOUT_SECONDS = 30
+BUILD_TIMEOUT_SECONDS = 300
 
 
 class ToolError(RuntimeError):
@@ -68,7 +69,8 @@ class ToolRegistry:
                        "Run one fixed diagnostic or coding check inside the dedicated workspace. No arbitrary commands or arguments are accepted. Python compile and test operations require user approval.",
                        {"operation": {"type": "string", "enum": [
                            "python_version", "git_status", "git_diff_stat",
-                           "git_log", "python_compile", "python_tests"
+                           "git_log", "python_compile", "python_tests", "gradle_tasks",
+                           "gradle_build_debug", "gradle_test", "gradle_lint"
                        ]}}, ["operation"]),
         ]
         # NEXUS's full capability registry is loaded as an additional tool
@@ -106,7 +108,7 @@ class ToolRegistry:
             {"name": "read_workspace_file", "risk": "read_only", "approval": "not_required"},
             {"name": "write_workspace_file", "risk": "writes_user_file", "approval": "required_each_time"},
             {"name": "write_workspace_files", "risk": "multi_file_workspace_change", "approval": "required_once_for_batch"},
-            {"name": "run_workspace_check", "risk": "fixed_diagnostics_or_code_execution",
+            {"name": "run_workspace_check", "risk": "fixed_diagnostics_build_or_code_execution",
              "approval": "required_for_compile_and_tests"},
         ]
         internal_gate = {
@@ -478,16 +480,31 @@ class ToolRegistry:
             "python_compile": [sys.executable, "-m", "compileall", "-q", "."],
             "python_tests": [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-v"],
         }
-        if operation not in commands:
+        gradle_args = {
+            "gradle_tasks": ["tasks", "--all"],
+            "gradle_build_debug": ["assembleDebug"],
+            "gradle_test": ["test"],
+            "gradle_lint": ["lint"],
+        }
+        if operation not in commands and operation not in gradle_args:
             raise ToolError("That workspace check is not allow-listed.")
-        if operation in {"python_compile", "python_tests"}:
+        if operation in {"python_compile", "python_tests"} or operation in gradle_args:
             if self.approval_callback is None:
                 raise ToolError("Code execution is disabled because no interactive approval handler is configured.")
             if not self.approval_callback(f"Run approved workspace operation: {operation}"):
                 return {"approved": False, "operation": operation,
                         "message": "User declined. Nothing was executed."}
 
-        command = list(commands[operation])
+        if operation in gradle_args:
+            wrapper = self._safe_path("gradlew")
+            if not wrapper.exists() or not wrapper.is_file() or wrapper.is_symlink():
+                raise ToolError("No regular Gradle wrapper (gradlew) exists at the workspace root.")
+            shell = shutil.which("sh")
+            if not shell:
+                raise ToolError("A POSIX shell is required to run the Gradle wrapper.")
+            command = [shell, str(wrapper), *gradle_args[operation]]
+        else:
+            command = list(commands[operation])
         if command[0] == "git":
             git = shutil.which("git")
             if not git:
@@ -495,14 +512,17 @@ class ToolRegistry:
             command[0] = git
 
         safe_env = {}
-        for key in ("PATH", "HOME", "PREFIX", "TMPDIR", "LANG", "LC_ALL"):
+        for key in ("PATH", "HOME", "PREFIX", "TMPDIR", "LANG", "LC_ALL",
+                    "JAVA_HOME", "ANDROID_HOME", "ANDROID_SDK_ROOT",
+                    "ANDROID_NDK_HOME", "ANDROID_NDK_ROOT", "GRADLE_USER_HOME"):
             if key in os.environ:
                 safe_env[key] = os.environ[key]
         safe_env["PYTHONNOUSERSITE"] = "1"
+        timeout = BUILD_TIMEOUT_SECONDS if operation in gradle_args else COMMAND_TIMEOUT_SECONDS
         try:
             completed = subprocess.run(
                 command, cwd=self.workspace, env=safe_env, shell=False,
-                capture_output=True, text=True, timeout=COMMAND_TIMEOUT_SECONDS,
+                capture_output=True, text=True, timeout=timeout,
                 check=False,
             )
             stdout = (completed.stdout or "")[-MAX_COMMAND_OUTPUT:]
@@ -510,7 +530,7 @@ class ToolRegistry:
             return {"approved": True, "operation": operation,
                     "returncode": completed.returncode,
                     "stdout": stdout, "stderr": stderr,
-                    "timed_out": False}
+                    "timed_out": False, "timeout_seconds": timeout}
         except subprocess.TimeoutExpired as exc:
             stdout = exc.stdout or ""
             stderr = exc.stderr or ""
@@ -521,6 +541,6 @@ class ToolRegistry:
             return {"approved": True, "operation": operation, "returncode": None,
                     "stdout": str(stdout)[-MAX_COMMAND_OUTPUT:],
                     "stderr": str(stderr)[-MAX_COMMAND_OUTPUT:],
-                    "timed_out": True}
+                    "timed_out": True, "timeout_seconds": timeout}
         except OSError as exc:
             raise ToolError(f"Could not run the approved workspace check: {exc.__class__.__name__}") from exc
