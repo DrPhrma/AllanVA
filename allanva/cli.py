@@ -314,7 +314,7 @@ def main():
             if line == "/exit":
                 break
             if line == "/help":
-                print("/setup  change BYOK provider or keys\n/provider  list saved BYOK profiles\n/provider validate  check active key and model access without sending a chat prompt\n/provider switch LABEL  switch active encrypted profile\n/provider limit TOKENS  set daily token cap for active profile (0 = unlimited)\n/usage  show token usage and active daily limit\n/runs  list saved agent runs\n/resume RUN_ID  safely continue a saved run without repeating uncertain actions\n/remind list | add TITLE | ISO8601 | delete ID | dispatch  manage local reminders\n/browser status | allow DOMAIN | remove DOMAIN  configure explicit browser domain allow-list\n/status  show runtime and registered capability status\n/doctor  run local diagnostics\n/security  scan AllanVA source and vault permissions for security issues\n/brief  show device and project briefing\n/search QUERY  search the web with Tavily\n/plan TASK  generate a task plan\n/tools  list available AI tools and permission levels\n/project  ask AllanVA to inspect the current workspace project\n/check OPERATION  run a fixed workspace check (python_version, git_status, git_diff_stat, git_log, python_compile, python_tests)\n/audit  show recent tool execution events\n/workspace  show scoped workspace\n/memory  list saved notes\n/memory embeddings status | on MODEL_ID | backfill [COUNT] | off  manage optional semantic memory (off by default)\n/remember TEXT  save a memory note\n/forget ID  delete a memory note\n/clear  clear local conversation history\n/exit  quit")
+                print("/setup  change BYOK provider or keys\n/provider  list saved BYOK profiles\n/provider validate  check active key and model access without sending a chat prompt\n/provider switch LABEL  switch active encrypted profile\n/provider limit TOKENS  set daily token cap for active profile (0 = unlimited)\n/usage  show token usage and active daily limit\n/runs  list saved agent runs\n/resume RUN_ID  safely continue a saved run without repeating uncertain actions\n/remind list | add TITLE | ISO8601 | delete ID | dispatch | export [PATH]  manage local reminders and export calendar events\n/browser status | allow DOMAIN | remove DOMAIN  configure explicit browser domain allow-list\n/status  show runtime and registered capability status\n/doctor  run local diagnostics\n/security  scan AllanVA source and vault permissions for security issues\n/brief  show device and project briefing\n/search QUERY  search the web with Tavily\n/plan TASK  generate a task plan\n/tools  list available AI tools and permission levels\n/project  ask AllanVA to inspect the current workspace project\n/check OPERATION  run a fixed workspace check (python_version, git_status, git_diff_stat, git_log, python_compile, python_tests)\n/audit  show recent tool execution events\n/workspace  show scoped workspace\n/memory  list saved notes\n/memory embeddings status | on MODEL_ID | backfill [COUNT] | off  manage optional semantic memory (off by default)\n/remember TEXT  save a memory note\n/forget ID  delete a memory note\n/clear  clear local conversation history\n/exit  quit")
                 continue
             if line == "/project":
                 try:
@@ -422,6 +422,15 @@ def main():
                         print("\\nAllanVA > " + agent.resume(run_id))
                     except Exception as exc:
                         print("Resume error: " + str(exc))
+                continue
+            if line.startswith("/remind export"):
+                parts = line.split(maxsplit=2)
+                from nexus.reminders import export_reminders_ics
+                try:
+                    result = export_reminders_ics(parts[2] if len(parts) > 2 else None)
+                    print(json.dumps(result, indent=2))
+                except Exception as exc:
+                    print("Reminder export error: " + str(exc))
                 continue
             if line.startswith("/remind"):
                 try:
