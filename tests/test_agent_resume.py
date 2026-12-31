@@ -65,7 +65,7 @@ class AgentResumeTests(unittest.TestCase):
 
     def test_ask_persists_completed_run(self):
         agent = self.make_agent()
-        with patch.object(agent, "_memory_context", return_value=""), \\
+        with patch.object(agent, "_memory_context", return_value=""), \
              patch.object(agent.client, "complete_message",
                           return_value={"content": "The task is complete."}):
             answer = agent.ask("Please check the project.")
