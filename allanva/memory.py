@@ -40,6 +40,59 @@ def _redact_json_value(value):
     return value
 
 
+def _sanitize_agent_run_messages(messages):
+    """Keep resumable tool structure while omitting private UI, clipboard and draft content."""
+    safe = copy.deepcopy(messages)
+    tool_names = {}
+    for message in safe:
+        if not isinstance(message, dict):
+            continue
+        if message.get("role") == "assistant":
+            for call in message.get("tool_calls") or []:
+                function = call.get("function") or {}
+                name = function.get("name", "")
+                call_id = call.get("id", "")
+                if call_id:
+                    tool_names[call_id] = name
+                try:
+                    arguments = json.loads(function.get("arguments") or "{}")
+                except (ValueError, TypeError):
+                    arguments = {}
+                if not isinstance(arguments, dict):
+                    arguments = {}
+                if name == "compose_email_draft":
+                    arguments = {"to": ["[redacted]"], "cc": [],
+                                 "subject": "[redacted]", "body": "[redacted]"}
+                elif name == "type_text":
+                    arguments = {"text": "[redacted]"}
+                elif name == "browser_fill":
+                    arguments["text"] = "[redacted]"
+                elif name in {"speak_text", "speak_aloud", "send_notification"}:
+                    for key in ("text", "body", "message"):
+                        if key in arguments:
+                            arguments[key] = "[redacted]"
+                elif name == "clipboard":
+                    for key in ("text", "value"):
+                        if key in arguments:
+                            arguments[key] = "[redacted]"
+                elif name in {"download_file", "browser_navigate"}:
+                    key = "url"
+                    if isinstance(arguments.get(key), str):
+                        parsed = urllib.parse.urlsplit(arguments[key])
+                        arguments[key] = urllib.parse.urlunsplit(
+                            (parsed.scheme, parsed.netloc, parsed.path, "", "")
+                        )
+                function["arguments"] = json.dumps(arguments, ensure_ascii=False)
+        elif message.get("role") == "tool":
+            name = tool_names.get(message.get("tool_call_id"), "")
+            if name in {"inspect_screen", "browser_snapshot", "listen_speech", "clipboard"}:
+                message["content"] = json.dumps({
+                    "ok": True, "content_not_stored": True,
+                    "note": "Private screen, transcript or clipboard content was omitted from the persistent run checkpoint."
+                })
+    return safe
+
+
 def _history_terms(query: str, maximum: int = 12) -> list[str]:
     """Extract bounded literal terms for safe FTS and LIKE queries."""
     terms = []
@@ -446,10 +499,17 @@ class Memory:
             raise ValueError("Invalid agent run status.")
         if not isinstance(messages, list):
             raise ValueError("Agent run messages must be a list.")
-        serialized = json.dumps(_redact_json_value(messages), ensure_ascii=False)
+        safe_messages = _sanitize_agent_run_messages(messages)
+        serialized = json.dumps(_redact_json_value(safe_messages), ensure_ascii=False)
         if len(serialized.encode("utf-8")) > 1024 * 1024:
             raise ValueError("Agent run context exceeds the 1 MiB storage limit.")
-        tool_json = json.dumps(_redact_json_value(current_tool), ensure_ascii=False) if current_tool else ""
+        safe_tool = copy.deepcopy(current_tool) if current_tool else None
+        if safe_tool and safe_tool.get("name") == "compose_email_draft":
+            safe_tool["arguments"] = {"to": ["[redacted]"], "cc": [],
+                                      "subject": "[redacted]", "body": "[redacted]"}
+        elif safe_tool and safe_tool.get("name") == "type_text":
+            safe_tool["arguments"] = {"text": "[redacted]"}
+        tool_json = json.dumps(_redact_json_value(safe_tool), ensure_ascii=False) if safe_tool else ""
         metadata_json = json.dumps(_redact_json_value(metadata or {}), ensure_ascii=False)
         if len(tool_json) > 12000 or len(metadata_json) > 12000:
             raise ValueError("Agent run metadata is too large.")
