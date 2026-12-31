@@ -46,20 +46,29 @@ def _folder(raw: str | None) -> Path:
     else:
         shared = Path(phone.SHARED).expanduser()
         target = shared / "Download" / "AllanVA" if shared.exists() else Path(crawler.BASE) / "AllanVA"
-    resolved = target.resolve()
+    raw_target = Path(os.path.abspath(str(target)))
     allowed = False
     for root in roots:
+        raw_root = Path(os.path.abspath(str(root)))
         root_real = root.resolve()
-        try:
-            resolved.relative_to(root_real)
+        candidates = (raw_root, root_real)
+        for candidate in candidates:
+            try:
+                relative = raw_target.relative_to(candidate)
+            except ValueError:
+                continue
+            probe = candidate
+            for part in relative.parts:
+                probe = probe / part
+                if probe.exists() and probe.is_symlink():
+                    raise DownloadError("Download folder cannot traverse a symbolic link.")
             allowed = True
             break
-        except ValueError:
-            continue
+        if allowed:
+            break
     if not allowed:
         raise DownloadError("Download folder must be inside shared phone storage or the NEXUS downloads folder.")
-    if resolved.exists() and resolved.is_symlink():
-        raise DownloadError("Download folder cannot be a symbolic link.")
+    resolved = raw_target.resolve()
     resolved.mkdir(mode=0o700, parents=True, exist_ok=True)
     return resolved
 
@@ -153,10 +162,12 @@ def download_file(args: dict) -> dict:
         requested_name = str(args.get("filename") or state.get("filename") or "")
         headers = {}
         if offset:
-            headers["Range"] = "bytes=%d-" % offset
             validator = state.get("etag") or state.get("last_modified")
             if validator:
+                headers["Range"] = "bytes=%d-" % offset
                 headers["If-Range"] = validator
+            else:
+                offset, state = 0, {}
         response, final_url = _get(url, headers)
         try:
             if response.status_code == 416:
@@ -183,7 +194,14 @@ def download_file(args: dict) -> dict:
                 match = re.match(r"bytes (\d+)-(\d+)/(\d+|\*)$", content_range)
                 if not match or int(match.group(1)) != offset:
                     raise DownloadError("Server returned an invalid resume Content-Range.")
+                old_validator = state.get("etag") or state.get("last_modified")
+                new_validator = response.headers.get("etag") or response.headers.get("last-modified")
+                if old_validator and new_validator != old_validator:
+                    raise DownloadError("The remote document changed since the partial download. The partial file was preserved.")
                 expected = int(match.group(3)) if match.group(3).isdigit() else None
+                previous_expected = state.get("expected_length")
+                if expected is not None and previous_expected and expected != int(previous_expected):
+                    raise DownloadError("The remote document size changed during resume.")
                 append = True
             else:
                 offset = 0
@@ -202,6 +220,8 @@ def download_file(args: dict) -> dict:
                 "content_type": response.headers.get("content-type", ""),
             }
             temp_state = state_path.with_suffix(".tmp")
+            if temp_state.is_symlink():
+                raise DownloadError("Refusing to write through a symlinked download state file.")
             temp_state.write_text(json.dumps(metadata), encoding="utf-8")
             os.chmod(temp_state, 0o600)
             os.replace(temp_state, state_path)
