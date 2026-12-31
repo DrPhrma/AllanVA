@@ -26,7 +26,7 @@ The current priority is to complete the Termux runtime before beginning Android 
 - BYOK chat, encrypted vault, SQLite history and planning: implemented.\n- General AI reasoning/context layer: upgraded system guidance for multi-step reasoning, natural-language reference resolution, constraint preservation, uncertainty handling, source freshness and verification; runtime local date/time is supplied per turn; recent conversation context is 24 messages; relevant older SQLite conversation excerpts and keyword-retrieved NEXUS memories are injected; tool workflow limit is 8 rounds. History retrieval is bounded keyword search, not semantic/vector search, and quality still depends on the configured BYOK model.
 - Tavily search and NEXUS research tools: integrated.
 - NEXUS modules: 45 Python modules copied into the AllanVA repository and registered with the AllanVA agent.
-- BYOK bridge: NEXUS provider/router reads the decrypted AllanVA vault configuration in memory. Legacy plaintext provider-key loading is disabled.
+- BYOK bridge: NEXUS provider/router reads the decrypted AllanVA vault configuration in memory. Legacy plaintext provider-key loading is disabled.\n- Adaptive BYOK compatibility: detects a small set of explicitly rejected optional OpenAI-compatible parameters (temperature, tool_choice and strict tool-schema flags) and retries without only that option; it never silently drops tools or switches providers. Native vendor-specific APIs still need dedicated adapters.
 - Tool registry: AllanVA and NEXUS tools are exposed together.
 - File management: NEXUS allowed-root and confirmation gates are retained.
 - Shell/Python execution: available through NEXUS with an additional AllanVA per-action approval.
