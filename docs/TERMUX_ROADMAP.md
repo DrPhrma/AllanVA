@@ -43,7 +43,7 @@ The current priority is to complete the Termux runtime before beginning Android 
 - Security watcher: GitHub workflow ported; local `/security` scan checks repository text files for common credential formats and verifies AllanVA vault permissions. It reports file/line only and never prints matched values.
 - Unit and compile checks: run in GitHub Actions after commits. Conversation-memory tests cover FTS ranking, current-turn exclusion, index updates/clear, literal query safety, fallback search and secret redaction in tool-audit details.
 - Workspace coding discovery: bounded project inspection and literal source search are implemented, scoped to the dedicated AllanVA workspace; likely secret files and symlinks are excluded.
-- Coding workflow: the agent is instructed to inspect, search, read relevant files, request approval for focused writes, and run approved Python compile/tests. Git status/diff/log checks remain fixed operations within the workspace.
+- Coding workflow: the agent can inspect/search/read workspace files, make focused single-file edits, and now submit up to 8 validated file changes in one approval-gated batch (256 KiB total), with staged writes and rollback of ordinary failures. Python compile/tests still require separate approval; Git status/diff/log checks remain fixed operations within the workspace. This is a safer multi-file editing primitive, not yet a complete autonomous build-and-repair loop.
 
 ## Phone-wide assistant capability target
 
