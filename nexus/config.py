@@ -1,5 +1,7 @@
 """NEXUS provider compatibility backed exclusively by AllanVA's encrypted BYOK vault."""
+import ipaddress
 import os
+from urllib.parse import urlparse
 
 ENV_FILE = os.path.expanduser("~/.nexus/.env")
 _BYOK = {}
@@ -19,7 +21,17 @@ def _clean_profile(profile: dict) -> dict:
     kind = str(profile.get("kind") or "openai_compat").strip().lower()
     if kind not in {"openai_compat", "anthropic", "gemini"}:
         raise ValueError("AllanVA provider type is unsupported.")
-    if not base_url.startswith("https://") or not model or not api_key:
+    parsed = urlparse(base_url)
+    host = (parsed.hostname or "").lower()
+    try:
+        loopback = host == "localhost" or ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        loopback = False
+    if parsed.username or parsed.password or not (
+        parsed.scheme == "https" or (parsed.scheme == "http" and loopback)
+    ):
+        raise ValueError("Provider endpoint must use HTTPS; HTTP is allowed only for localhost/loopback providers.")
+    if not model or (not api_key and not loopback):
         raise ValueError("AllanVA BYOK provider configuration is incomplete.")
     return {
         "label": str(profile.get("label") or "BYOK").strip()[:80],
