@@ -188,6 +188,7 @@ def _screen_nodes() -> tuple[list[dict], str | None]:
     path = "/data/local/tmp/AllanVA-uiautomator.xml"
     dump = _rish_fixed("uiautomator dump " + path, timeout=20)
     if not dump.get("ok"):
+        _rish_fixed("rm -f " + path, timeout=5)
         return [], dump.get("stderr") or dump.get("error") or "uiautomator dump failed."
     try:
         read = _rish_fixed("cat " + path, timeout=10)
