@@ -35,6 +35,8 @@ def _host(value: str) -> str:
 
 def allowed_hosts() -> list[str]:
     try:
+        if CONFIG_DIR.is_symlink() or CONFIG_FILE.is_symlink():
+            return []
         data = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
         hosts = data.get("allowed_hosts", []) if isinstance(data, dict) else []
         return sorted({_host(item) for item in hosts if isinstance(item, str)})
@@ -51,9 +53,15 @@ def update_allowlist(host: str, allow: bool = True) -> dict:
         hosts.add(name)
     else:
         hosts.discard(name)
+    if CONFIG_DIR.exists() and CONFIG_DIR.is_symlink():
+        raise BrowserError("Refusing to update a browser allow-list through a symlinked directory.")
     CONFIG_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
     os.chmod(CONFIG_DIR, 0o700)
+    if CONFIG_FILE.is_symlink():
+        raise BrowserError("Refusing to replace a symlinked browser allow-list file.")
     temp = CONFIG_FILE.with_suffix(".tmp")
+    if temp.is_symlink():
+        raise BrowserError("Refusing to write through a symlinked browser allow-list temporary file.")
     temp.write_text(json.dumps({"allowed_hosts": sorted(hosts)}, indent=2) + "\n",
                     encoding="utf-8")
     os.chmod(temp, 0o600)
