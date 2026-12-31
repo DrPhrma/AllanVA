@@ -313,7 +313,7 @@ def main():
             if line == "/exit":
                 break
             if line == "/help":
-                print("/setup  change BYOK provider or keys\n/provider  list saved BYOK profiles\n/provider validate  check active key and model access without sending a chat prompt\n/provider switch LABEL  switch active encrypted profile\n/provider limit TOKENS  set daily token cap for active profile (0 = unlimited)\n/usage  show token usage and active daily limit\n/status  show runtime and registered capability status\n/doctor  run local diagnostics\n/security  scan AllanVA source and vault permissions for security issues\n/brief  show device and project briefing\n/search QUERY  search the web with Tavily\n/plan TASK  generate a task plan\n/tools  list available AI tools and permission levels\n/project  ask AllanVA to inspect the current workspace project\n/check OPERATION  run a fixed workspace check (python_version, git_status, git_diff_stat, git_log, python_compile, python_tests)\n/audit  show recent tool execution events\n/workspace  show scoped workspace\n/memory  list saved notes\n/remember TEXT  save a memory note\n/forget ID  delete a memory note\n/clear  clear local conversation history\n/exit  quit")
+                print("/setup  change BYOK provider or keys\n/provider  list saved BYOK profiles\n/provider validate  check active key and model access without sending a chat prompt\n/provider switch LABEL  switch active encrypted profile\n/provider limit TOKENS  set daily token cap for active profile (0 = unlimited)\n/usage  show token usage and active daily limit\n/status  show runtime and registered capability status\n/doctor  run local diagnostics\n/security  scan AllanVA source and vault permissions for security issues\n/brief  show device and project briefing\n/search QUERY  search the web with Tavily\n/plan TASK  generate a task plan\n/tools  list available AI tools and permission levels\n/project  ask AllanVA to inspect the current workspace project\n/check OPERATION  run a fixed workspace check (python_version, git_status, git_diff_stat, git_log, python_compile, python_tests)\n/audit  show recent tool execution events\n/workspace  show scoped workspace\n/memory  list saved notes\n/memory embeddings status | on MODEL_ID | off  manage optional semantic memory (off by default)\n/remember TEXT  save a memory note\n/forget ID  delete a memory note\n/clear  clear local conversation history\n/exit  quit")
                 continue
             if line == "/project":
                 try:
@@ -502,6 +502,34 @@ def main():
                         print("Usage: /schedule status | logs | cancel | diagnostics MINUTES")
                 except Exception as exc:
                     print(f"Schedule error: {exc}")
+                continue
+            if line.startswith("/memory embeddings"):
+                parts = line.split(maxsplit=3)
+                action = parts[2].lower() if len(parts) > 2 else "status"
+                try:
+                    if action == "on":
+                        if len(parts) < 4 or not parts[3].strip():
+                            print("Usage: /memory embeddings on MODEL_ID")
+                            print("This sends older redacted conversation turns and search queries to your configured embedding provider.")
+                        else:
+                            from nexus import router as nexus_router
+                            active_name = active_provider_name(vault)
+                            cfg = nexus_router.provider_configs().get(active_name, {})
+                            if cfg.get("kind") not in {"openai_compat", "gemini"}:
+                                print("The active provider has no supported embeddings endpoint. Switch to an OpenAI-compatible or Gemini provider.")
+                            else:
+                                state = memory.set_embeddings(True, parts[3].strip(), active_name)
+                                print(json.dumps(state, indent=2, ensure_ascii=False))
+                                print("Embedding memory enabled. Remote embedding calls may incur provider charges.")
+                    elif action == "off":
+                        print(json.dumps(memory.set_embeddings(False), indent=2, ensure_ascii=False))
+                        print("Embedding memory disabled and stored vectors cleared. Conversation text remains.")
+                    elif action == "status":
+                        print(json.dumps(memory.embedding_settings(), indent=2, ensure_ascii=False))
+                    else:
+                        print("Usage: /memory embeddings on MODEL_ID | off | status")
+                except Exception as exc:
+                    print("Embedding memory error: " + str(exc))
                 continue
             if line == "/memory":
                 notes = memory.saved_notes()
