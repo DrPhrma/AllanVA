@@ -82,6 +82,9 @@ class PersistentVectorMemoryTests(unittest.TestCase):
         connection = sqlite3.connect(old_db)
         connection.execute("CREATE TABLE messages (id INTEGER PRIMARY KEY, role TEXT NOT NULL, content TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)")
         connection.execute("INSERT INTO messages (id,role,content) VALUES (1,'user','legacy detail')")
+        for number in range(2, 10):
+            connection.execute("INSERT INTO messages (id,role,content) VALUES (?,?,?)",
+                               (number, "user", "recent %d" % number))
         connection.execute("CREATE TABLE message_embeddings (message_id INTEGER PRIMARY KEY, provider TEXT NOT NULL, model TEXT NOT NULL, dimensions INTEGER NOT NULL, vector_json TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY(message_id) REFERENCES messages(id) ON DELETE CASCADE)")
         connection.execute("INSERT INTO message_embeddings (message_id,provider,model,dimensions,vector_json) VALUES (1,'old-provider','old-model',8,'[1,1,1,1,1,1,1,1]')")
         connection.commit()
