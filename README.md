@@ -44,8 +44,8 @@ A registered tool does not prove that the underlying package, companion app, And
 ## Main commands
 
 - `/help` show commands
-- `/setup` configure the BYOK provider and optional Tavily key
-- `/provider` list saved BYOK profiles without exposing keys
+- `/setup` add or change an AI API key with the guided provider menu
+- `/provider` show the active provider and model without exposing keys
 - `/provider switch LABEL` switch the active encrypted profile
 - `/status` show runtime and capability registration status
 - `/doctor` run local diagnostics
@@ -113,6 +113,21 @@ Start by placing or cloning a project inside the dedicated workspace, then ask A
 - Tool output is treated as data, not instructions. AllanVA must report errors and cancellations honestly.
 
 Review the exact operation and working directory before approving it. Do not approve code or shell operations you do not understand.
+
+## Simple first-time setup
+
+On first launch AllanVA asks you to create one local protection password, then guides you through connecting an AI account:
+
+1. Choose your provider from the numbered list.
+2. Paste the API key when prompted. The key is hidden while typing.
+3. AllanVA checks the provider's model list and recommends a general-purpose model. Press Enter to accept it, or choose another model by number.
+4. Start chatting.
+
+You do not need to type an API URL or model ID for the listed providers. If a provider does not offer model discovery, AllanVA asks for the model name shown in that provider's account. Custom endpoints are available for other OpenAI-compatible services. Use `/setup` later to change or add a key.
+
+The protection password encrypts API keys locally and is requested when AllanVA starts. It is not the provider API key. Keep it somewhere safe: AllanVA cannot recover it if it is lost. Provider API usage may incur charges under the provider's own pricing and limits. AllanVA never creates a provider account, purchases credits or promises free usage.
+
+The quick provider menu supports OpenAI, Groq, OpenRouter, Google Gemini's OpenAI-compatible endpoint, DeepSeek, Together AI, Cerebras and custom OpenAI-compatible endpoints. Native vendor APIs that do not implement OpenAI-compatible Chat Completions need a dedicated adapter and are not interchangeable just by pasting their key.
 
 ## BYOK and credential handling
 
