@@ -121,7 +121,10 @@ class Memory:
             "WHERE id>? AND id<? ORDER BY id ASC LIMIT ?",
             (int(state.get("last_message_id", 0)), int(cutoff[0]), count),
         ).fetchall()
-        return [\n            {\"id\": row[0], \"role\": row[1], \"content\": row[2], \"created_at\": row[3]}\n            for row in rows\n        ]
+        return [
+            {"id": row[0], "role": row[1], "content": row[2], "created_at": row[3]}
+            for row in rows
+        ]
 
     def save_summary(self, summary: str, last_message_id: int) -> None:
         clean = _redact_secrets(str(summary or "").strip())
