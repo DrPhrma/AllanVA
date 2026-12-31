@@ -15,7 +15,7 @@ fi
 pkg update
 pkg install -y python python-cryptography git curl wget openssh termux-tools termux-api tesseract poppler ffmpeg
 python -m pip install --upgrade pip
-python -m pip install httpx requests beautifulsoup4
+python -m pip install httpx requests beautifulsoup4 mutagen
 python -m pip install -e . --no-deps
 echo "Dependencies installed. Start AllanVA with: python -m allanva"
 echo "Optional: install the Termux:API Android companion app from the same trusted source as Termux."
