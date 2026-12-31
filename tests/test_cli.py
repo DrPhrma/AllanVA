@@ -7,8 +7,11 @@ class URLValidationTests(unittest.TestCase):
     def test_accepts_https_endpoint(self):
         self.assertTrue(valid_base_url("https://api.example.com/v1"))
 
-    def test_rejects_http(self):
+    def test_rejects_remote_http_but_allows_local_loopback(self):
         self.assertFalse(valid_base_url("http://api.example.com/v1"))
+        self.assertTrue(valid_base_url("http://127.0.0.1:11434/v1"))
+        self.assertTrue(valid_base_url("http://localhost:11434/v1"))
+        self.assertFalse(valid_base_url("http://127.0.0.1.evil.test/v1"))
 
     def test_rejects_embedded_credentials(self):
         self.assertFalse(valid_base_url("https://user:pass@example.com/v1"))
