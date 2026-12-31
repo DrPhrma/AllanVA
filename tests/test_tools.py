@@ -19,7 +19,7 @@ class ToolRegistryTests(unittest.TestCase):
     def test_allanva_and_nexus_tools_are_registered_without_duplicates(self):
         names = [item["function"]["name"] for item in self.registry.definitions]
         expected = {"get_local_time", "get_termux_environment", "list_workspace",
-                    "read_workspace_file", "write_workspace_file",
+                    "read_workspace_file", "write_workspace_file", "write_workspace_files",
                     "run_workspace_check", "inspect_project", "search_project", "search_files", "read_pdf", "run_shell"}
         self.assertTrue(expected.issubset(set(names)))
         self.assertEqual(len(names), len(set(names)))
@@ -75,6 +75,60 @@ class ToolRegistryTests(unittest.TestCase):
             registry.execute("write_workspace_file", json.dumps({
                 "path":"x.txt", "content":"x", "overwrite":False
             }))
+
+    def test_batch_write_creates_multiple_files_with_one_approval(self):
+        approvals = []
+        registry = ToolRegistry(self.root, approval_callback=lambda message: approvals.append(message) or True)
+        result = registry.execute("write_workspace_files", json.dumps({"files": [
+            {"path": "src/main.py", "content": "print('hello')\\n", "overwrite": False},
+            {"path": "README.md", "content": "# Project\\n", "overwrite": False},
+        ]}))
+        self.assertTrue(result["approved"])
+        self.assertEqual(len(result["files_written"]), 2)
+        self.assertEqual(len(approvals), 1)
+        self.assertEqual((self.root / "src/main.py").read_text(), "print('hello')\\n")
+        self.assertEqual((self.root / "README.md").read_text(), "# Project\\n")
+
+    def test_declined_batch_write_changes_nothing(self):
+        registry = ToolRegistry(self.root, approval_callback=lambda _: False)
+        result = registry.execute("write_workspace_files", json.dumps({"files": [
+            {"path": "src/main.py", "content": "print('no')", "overwrite": False},
+            {"path": "README.md", "content": "no", "overwrite": False},
+        ]}))
+        self.assertFalse(result["approved"])
+        self.assertFalse((self.root / "src").exists())
+        self.assertFalse((self.root / "README.md").exists())
+
+    def test_batch_write_rejects_duplicate_and_unsafe_paths_before_approval(self):
+        approvals = []
+        registry = ToolRegistry(self.root, approval_callback=lambda message: approvals.append(message) or True)
+        duplicate = {"files": [
+            {"path": "src/../same.py", "content": "a", "overwrite": False},
+            {"path": "same.py", "content": "b", "overwrite": False},
+        ]}
+        with self.assertRaises(ToolError):
+            registry.execute("write_workspace_files", json.dumps(duplicate))
+        self.assertEqual(approvals, [])
+        unsafe = {"files": [
+            {"path": "../outside.py", "content": "x", "overwrite": False},
+        ]}
+        with self.assertRaises(ToolError):
+            registry.execute("write_workspace_files", json.dumps(unsafe))
+        self.assertEqual(approvals, [])
+
+    def test_batch_write_can_replace_existing_files_only_when_explicit(self):
+        existing = self.root / "existing.py"
+        existing.write_text("old", encoding="utf-8")
+        with self.assertRaises(ToolError):
+            self.call_tool("write_workspace_files", {"files": [
+                {"path": "existing.py", "content": "new", "overwrite": False},
+            ]})
+        self.assertEqual(existing.read_text(), "old")
+        result = self.call_tool("write_workspace_files", {"files": [
+            {"path": "existing.py", "content": "new", "overwrite": True},
+        ]})
+        self.assertTrue(result["approved"])
+        self.assertEqual(existing.read_text(), "new")
 
     def test_parent_traversal_is_blocked(self):
         with self.assertRaises(ToolError):
