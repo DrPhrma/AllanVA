@@ -47,7 +47,7 @@ class RepairModelStub:
         self.calls = []
 
     def complete_message(self, messages, tools=None):
-        self.calls.append(messages)
+        self.calls.append(list(messages))
         if len(self.calls) <= 3:
             return {
                 "tool_calls": [{
@@ -77,7 +77,7 @@ class BoundedRepairTests(unittest.TestCase):
             agent.client = model
             answer = agent.ask("Fix the failing tests in this workspace.")
         self.assertIn("could not verify a repair", answer)
-        self.assertEqual(len(tools.calls), 3)
+        self.assertEqual(len(tools.calls), 2)
         self.assertIn("bounded repair attempt 1 of 2", json.dumps(model.calls[1]))
         self.assertIn("bounded repair attempt 2 of 2", json.dumps(model.calls[2]))
         self.assertIn("failed after two repair attempts", json.dumps(model.calls[3]))
