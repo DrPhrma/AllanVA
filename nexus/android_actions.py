@@ -175,6 +175,20 @@ def _rish_fixed(command: str, timeout: int = 15) -> dict:
                 stdout, stderr = proc.communicate()
             return {"ok": False, "error": "Android UI command timed out.",
                     "stdout": (stdout or "")[:1000], "stderr": (stderr or "")[:1000]}
+        except KeyboardInterrupt:
+            try:
+                os.killpg(proc.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+            try:
+                proc.communicate(timeout=1)
+            except subprocess.TimeoutExpired:
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                proc.communicate()
+            raise
     except OSError as exc:
         return {"ok": False, "error": "Could not start Shizuku bridge: " + type(exc).__name__}
     return {"ok": proc.returncode == 0, "returncode": proc.returncode,
