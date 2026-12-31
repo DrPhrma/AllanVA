@@ -1,4 +1,5 @@
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -22,11 +23,14 @@ class AgentResumeTests(unittest.TestCase):
         self.temp.cleanup()
 
     def make_agent(self):
-        return Agent({
-            "base_url": "https://api.example.test/v1",
-            "model": "test-model",
-            "api_key": "not-a-real-key",
-        }, self.memory, approval_callback=lambda _: False)
+        with patch.dict(os.environ, {
+            "ALLANVA_WORKSPACE": str(Path(self.temp.name) / "workspace")
+        }):
+            return Agent({
+                "base_url": "https://api.example.test/v1",
+                "model": "test-model",
+                "api_key": "not-a-real-key",
+            }, self.memory, approval_callback=lambda _: False)
 
     def test_resume_does_not_repeat_uncertain_or_pending_tool_calls(self):
         calls = [
@@ -58,6 +62,18 @@ class AgentResumeTests(unittest.TestCase):
                          ["call-current", "call-pending"])
         self.assertIn("uncertain", tool_results[0]["content"])
         self.assertIn("not_executed", tool_results[1]["content"])
+
+    def test_ask_persists_completed_run(self):
+        agent = self.make_agent()
+        with patch.object(agent, "_memory_context", return_value=""), \\
+             patch.object(agent.client, "complete_message",
+                          return_value={"content": "The task is complete."}):
+            answer = agent.ask("Please check the project.")
+        self.assertEqual(answer, "The task is complete.")
+        run = self.memory.list_agent_runs()[0]
+        self.assertEqual(run["status"], "completed")
+        state = self.memory.load_agent_run(run["run_id"])
+        self.assertEqual(state["messages"][-1]["content"], "The task is complete.")
 
     def test_completed_run_returns_saved_answer_without_provider_call(self):
         messages = [{"role": "assistant", "content": "Already completed."}]
