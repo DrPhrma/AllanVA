@@ -86,13 +86,30 @@ class ProviderRetryTests(unittest.TestCase):
                     tools=[{"type": "function", "function": {"name": "x"}}])
         self.assertEqual(post.call_count, 1)
 
-    def test_http_endpoint_is_rejected(self):
+    def test_remote_http_endpoint_is_rejected(self):
         with self.assertRaisesRegex(ProviderError, "HTTPS"):
             OpenAICompatible({
-                "base_url": "http://localhost:11434/v1",
-                "model": "local",
+                "base_url": "http://api.example.test/v1",
+                "model": "remote",
                 "api_key": "test",
             })
+
+    def test_local_loopback_provider_can_omit_api_key(self):
+        client = OpenAICompatible({
+            "base_url": "http://127.0.0.1:11434/v1",
+            "model": "llama3.2:3b",
+            "api_key": "",
+        })
+        self.assertTrue(client.loopback)
+        url = "http://127.0.0.1:11434/v1/chat/completions"
+        response = httpx.Response(
+            200, json={"choices": [{"message": {"role": "assistant", "content": "local"}}]},
+            request=httpx.Request("POST", url),
+        )
+        with patch("allanva.provider.httpx.post", return_value=response) as post:
+            result = client.complete_message([{"role": "user", "content": "hi"}])
+        self.assertEqual(result["content"], "local")
+        self.assertNotIn("Authorization", post.call_args.kwargs["headers"])
 
 
 if __name__ == "__main__":
