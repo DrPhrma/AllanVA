@@ -40,5 +40,36 @@ class CrawlerNetworkSafetyTests(unittest.TestCase):
             self.assertFalse(crawler._allowed("https://example.com/private/page"))
 
 
+    def test_user_cancelled_pdf_search_cleans_partial_file(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "sample_papers"
+            folder.mkdir()
+            (folder / ".part").write_bytes(b"%PDF-partial")
+            with patch.object(crawler, "BASE", tmp), patch.object(
+                crawler, "_crawl", side_effect=KeyboardInterrupt
+            ):
+                result = crawler.find_pdfs({"query": "sample papers"})
+            self.assertTrue(result["cancelled"])
+            self.assertFalse((folder / ".part").exists())
+            self.assertIn("remain", result["note"])
+
+    def test_keyboard_interrupt_during_pdf_save_removes_partial_file(self):
+        import tempfile
+        from pathlib import Path
+
+        class Response:
+            url = "https://example.com/paper.pdf"
+            def iter_content(self, size):
+                yield b"%PDF-1.7"
+                raise KeyboardInterrupt
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(KeyboardInterrupt):
+                crawler._save_pdf(Response(), tmp, {})
+            self.assertFalse((Path(tmp) / ".part").exists())
+
+
 if __name__ == "__main__":
     unittest.main()
