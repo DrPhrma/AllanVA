@@ -1,5 +1,6 @@
 import json
 import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -157,6 +158,42 @@ class ToolRegistryTests(unittest.TestCase):
                      if p.name.startswith(".allanva-stage-")
                      or p.name.startswith(".allanva-backup-")]
         self.assertEqual(leftovers, [])
+
+    def test_gradle_build_uses_fixed_wrapper_and_long_timeout_after_approval(self):
+        wrapper = self.root / "gradlew"
+        wrapper.write_text("#!/bin/sh\\nexit 0\\n", encoding="utf-8")
+        approvals = []
+        registry = ToolRegistry(self.root, approval_callback=lambda message: approvals.append(message) or True)
+        completed = subprocess.CompletedProcess(args=[], returncode=0,
+                                                stdout="BUILD SUCCESSFUL", stderr="")
+        with patch("allanva.tools.subprocess.run", return_value=completed) as run:
+            result = registry.execute("run_workspace_check", json.dumps({
+                "operation": "gradle_build_debug"
+            }))
+        self.assertEqual(result["returncode"], 0)
+        self.assertIn("assembleDebug", run.call_args.args[0])
+        self.assertEqual(run.call_args.kwargs["timeout"], 300)
+        self.assertFalse(run.call_args.kwargs["shell"])
+        self.assertEqual(len(approvals), 1)
+
+    def test_missing_gradle_wrapper_is_rejected_before_approval(self):
+        approvals = []
+        registry = ToolRegistry(self.root, approval_callback=lambda message: approvals.append(message) or True)
+        with self.assertRaisesRegex(ToolError, "Gradle wrapper"):
+            registry.execute("run_workspace_check", json.dumps({
+                "operation": "gradle_build_debug"
+            }))
+        self.assertEqual(approvals, [])
+
+    def test_declined_gradle_build_does_not_execute(self):
+        (self.root / "gradlew").write_text("#!/bin/sh\\nexit 0\\n", encoding="utf-8")
+        registry = ToolRegistry(self.root, approval_callback=lambda _: False)
+        with patch("allanva.tools.subprocess.run") as run:
+            result = registry.execute("run_workspace_check", json.dumps({
+                "operation": "gradle_build_debug"
+            }))
+        self.assertFalse(result["approved"])
+        run.assert_not_called()
 
     def test_parent_traversal_is_blocked(self):
         with self.assertRaises(ToolError):
