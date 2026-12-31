@@ -132,7 +132,13 @@ def _office_text(path, ext):
             if "content.xml" not in names:
                 raise ValueError("OpenDocument content.xml is missing.")
             root = _xml_root(archive, "content.xml")
-            pieces.append(_xml_text(root, {"p", "h", "table-cell"}))
+            paragraphs = []
+            for element in root.iter():
+                if _local_name(element.tag) in {"p", "h"}:
+                    value = " ".join("".join(element.itertext()).split())
+                    if value:
+                        paragraphs.append(value)
+            pieces.append("\\n".join(paragraphs))
         else:
             raise ValueError("Unsupported office archive format.")
     return "\n".join(pieces)[:MAX_CHARS]
