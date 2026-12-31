@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import copy
+import ipaddress
 import time
+from urllib.parse import urlparse
 import httpx
 
 
@@ -19,10 +21,21 @@ class OpenAICompatible:
         self.base_url = str(config["base_url"]).rstrip("/")
         self.model = str(config["model"])
         self.api_key = str(config["api_key"])
-        if not self.base_url.startswith("https://"):
-            raise ProviderError("Provider endpoint must use HTTPS.")
-        if not self.model or not self.api_key:
-            raise ProviderError("Provider model and API key are required.")
+        parsed = urlparse(self.base_url)
+        host = (parsed.hostname or "").lower()
+        try:
+            loopback = host == "localhost" or ipaddress.ip_address(host).is_loopback
+        except ValueError:
+            loopback = False
+        if parsed.username or parsed.password or not (
+            parsed.scheme == "https" or (parsed.scheme == "http" and loopback)
+        ):
+            raise ProviderError("Provider endpoint must use HTTPS; HTTP is allowed only for localhost/loopback providers.")
+        if not self.model:
+            raise ProviderError("Provider model is required.")
+        if not self.api_key and not loopback:
+            raise ProviderError("A provider API key is required for remote endpoints.")
+        self.loopback = loopback
 
     @classmethod
     def _retry_delay(cls, response, attempt: int) -> float:
@@ -91,7 +104,7 @@ class OpenAICompatible:
                 response = httpx.post(
                     self.base_url + "/chat/completions",
                     headers={
-                        "Authorization": f"Bearer {self.api_key}",
+                        **({"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}),
                         "Content-Type": "application/json",
                     },
                     json=copy.deepcopy(payload),
