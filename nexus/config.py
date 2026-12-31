@@ -28,9 +28,11 @@ def _clean_profile(profile: dict) -> dict:
     except ValueError:
         loopback = False
     if parsed.username or parsed.password or not (
-        parsed.scheme == "https" or (parsed.scheme == "http" and loopback)
+        parsed.scheme == "https" or (
+            kind == "openai_compat" and parsed.scheme == "http" and loopback
+        )
     ):
-        raise ValueError("Provider endpoint must use HTTPS; HTTP is allowed only for localhost/loopback providers.")
+        raise ValueError("Provider endpoint must use HTTPS; HTTP is allowed only for localhost/loopback OpenAI-compatible providers.")
     if not model or (not api_key and not loopback):
         raise ValueError("AllanVA BYOK provider configuration is incomplete.")
     return {
