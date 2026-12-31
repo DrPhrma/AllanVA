@@ -280,6 +280,15 @@ class Agent:
                                 "files for this check and report the remaining failure and evidence honestly."
                             ),
                         })
+                    else:
+                        messages.append({
+                            "role": "system",
+                            "content": (
+                                f"The {operation} check has failed after two repair attempts. "
+                                "No further check execution is allowed in this turn. Stop modifying "
+                                "files for this check and report the remaining failure honestly."
+                            ),
+                        })
         raise RuntimeError("Tool-call limit reached after 8 rounds. Continue with a narrower next step.")
 
     def plan(self, task: str) -> str:
