@@ -46,8 +46,7 @@ class ResumableDocumentDownloadTests(unittest.TestCase):
             "content-disposition": 'attachment; filename="paper.pdf"',
             "etag": '"v1"',
         }, [b"01234", b"56789"])
-        with patch.object(downloads.webfiles, "_public", return_value=None), \
-             patch.object(downloads.requests, "get", return_value=response):
+        with patch.object(downloads.webfiles, "_public", return_value=None), patch.object(downloads.requests, "get", return_value=response):
             result = downloads.download_file({"url": "https://example.com/paper.pdf"})
         self.assertTrue(result["ok"])
         saved = Path(result["saved_to"])
@@ -69,8 +68,7 @@ class ResumableDocumentDownloadTests(unittest.TestCase):
             "content-range": "bytes 5-9/10",
             "etag": '"v1"',
         }, [b"world"])
-        with patch.object(downloads.webfiles, "_public", return_value=None), \
-             patch.object(downloads.requests, "get", side_effect=[first, second]) as get:
+        with patch.object(downloads.webfiles, "_public", return_value=None), patch.object(downloads.requests, "get", side_effect=[first, second]) as get:
             partial = downloads.download_file({"url": "https://example.com/paper.pdf"})
             self.assertTrue(partial["resumable"])
             complete = downloads.download_file({"url": "https://example.com/paper.pdf"})
@@ -90,8 +88,7 @@ class ResumableDocumentDownloadTests(unittest.TestCase):
             "content-disposition": 'attachment; filename="paper.pdf"',
             "content-range": "bytes 5-9/10", "etag": '"v2"',
         }, [b"world"])
-        with patch.object(downloads.webfiles, "_public", return_value=None), \
-             patch.object(downloads.requests, "get", side_effect=[first, second]):
+        with patch.object(downloads.webfiles, "_public", return_value=None), patch.object(downloads.requests, "get", side_effect=[first, second]):
             partial = downloads.download_file({"url": "https://example.com/paper.pdf"})
             self.assertTrue(partial["resumable"])
             result = downloads.download_file({"url": "https://example.com/paper.pdf"})
