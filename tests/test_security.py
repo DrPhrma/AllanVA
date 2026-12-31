@@ -51,5 +51,13 @@ class VaultPassphraseTests(unittest.TestCase):
         self.assertEqual(json.loads(stored), {"updated": "value"})
 
 
+
+    def test_load_vault_returns_unlock_password_only_in_session_memory(self):
+        session = {}
+        with patch("allanva.security.getpass", return_value="correct horse battery"):
+            data = security.load_vault(session)
+        self.assertEqual(data, {"existing": "value"})
+        self.assertEqual(session.get("passphrase"), "correct horse battery")
+
 if __name__ == "__main__":
     unittest.main()
