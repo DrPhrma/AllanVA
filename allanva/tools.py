@@ -106,7 +106,10 @@ class ToolRegistry:
         }
         for schema in self._nexus_definitions:
             name = schema.get("function", {}).get("name", "unknown")
-            if name == "run_security_scan":
+            if name in {"inspect_project", "search_project"}:
+                base.append({"name": name, "risk": "read_only_workspace_code",
+                             "approval": "not_required"})
+            elif name == "run_security_scan":
                 base.append({"name": name, "risk": "read_only_security_audit",
                              "approval": "not_required"})
             elif name in internal_gate:
