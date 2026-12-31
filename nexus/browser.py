@@ -75,7 +75,8 @@ def _endpoint() -> str:
         raise BrowserError("Browser CDP port is invalid.") from exc
     if not 1 <= port <= 65535:
         raise BrowserError("Browser CDP port is invalid.")
-    return f"http://{parsed.hostname}:{port}"
+    hostpart = "[" + parsed.hostname + "]" if ":" in parsed.hostname else parsed.hostname
+    return f"http://{hostpart}:{port}"
 
 
 def _playwright():
@@ -164,9 +165,12 @@ def browser_status(_: dict | None = None) -> dict:
             browser = playwright.chromium.connect_over_cdp(endpoint, timeout=2500)
             try:
                 pages = []
+                allowed = set(hosts)
                 for context in browser.contexts:
                     for page in context.pages:
-                        pages.append({"url": page.url[:500], "title": page.title()[:200]})
+                        host = (urlparse(page.url).hostname or "").lower().rstrip(".")
+                        if host in allowed:
+                            pages.append({"url": page.url[:500], "title": page.title()[:200]})
                 return {"ok": True, "connected": True, "endpoint": endpoint,
                         "allowed_hosts": hosts, "pages": pages[:20]}
             finally:
