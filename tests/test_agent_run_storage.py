@@ -121,8 +121,20 @@ class AgentRunStorageTests(unittest.TestCase):
             self.assertNotIn(private, stored)
         self.assertIn("[redacted]", stored)
         nav_args = json.loads(state["messages"][0]["tool_calls"][1]["function"]["arguments"])
-        self.assertEqual(nav_args["url"], "https://example.com/path")
+        self.assertEqual(nav_args["url"], "[redacted-url]")
 
+
+
+    def test_agent_run_last_error_redacts_credentials(self):
+        run_id = self.memory.create_agent_run([{"role": "user", "content": "Continue."}])
+        secret = "gsk_" + "Q" * 30
+        self.memory.save_agent_run(
+            run_id, [{"role": "user", "content": "Continue."}],
+            status="paused", last_error="provider failed with " + secret,
+        )
+        state = self.memory.load_agent_run(run_id)
+        self.assertNotIn(secret, state["last_error"])
+        self.assertIn("[REDACTED]", state["last_error"])
 
 
 if __name__ == "__main__":
