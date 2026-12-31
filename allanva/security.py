@@ -14,7 +14,7 @@ def _derive(passphrase: str, salt: bytes) -> bytes:
     kdf = Scrypt(salt=salt, length=32, n=2**15, r=8, p=1)
     return base64.urlsafe_b64encode(kdf.derive(passphrase.encode("utf-8")))
 
-def load_vault() -> dict:
+def load_vault(session: dict | None = None) -> dict:
     APP_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
     os.chmod(APP_DIR, 0o700)
     if not VAULT.exists():
@@ -28,6 +28,8 @@ def load_vault() -> dict:
                 print("Passphrases did not match.")
             else:
                 break
+        if session is not None:
+            session["passphrase"] = p1
         salt = os.urandom(16)
         SALT_FILE.write_bytes(salt)
         os.chmod(SALT_FILE, 0o600)
@@ -37,6 +39,8 @@ def load_vault() -> dict:
     if not SALT_FILE.exists():
         raise RuntimeError("Vault salt is missing. Refusing to overwrite or reset encrypted credentials.")
     password = getpass("Vault passphrase: ")
+    if session is not None:
+        session["passphrase"] = password
     try:
         data = Fernet(_derive(password, SALT_FILE.read_bytes())).decrypt(VAULT.read_bytes())
         return json.loads(data.decode("utf-8"))
