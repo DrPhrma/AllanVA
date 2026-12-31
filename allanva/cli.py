@@ -103,7 +103,7 @@ def main():
         return 1
     memory = Memory()
     agent = Agent(vault["provider"], memory, approval_callback=approve_action)
-    print("\nAllanVA 0.7.0 | NEXUS capability port | Termux runtime | BYOK")
+    print("\nAllanVA 0.8.0 | NEXUS capability port | Termux runtime | BYOK")
     print("Commands: /help /setup /search QUERY /plan TASK /tools /audit /workspace /check OPERATION /memory /remember TEXT /forget ID /clear /exit")
     try:
         while True:
@@ -117,7 +117,7 @@ def main():
             if line == "/exit":
                 break
             if line == "/help":
-                print("/setup  change BYOK provider or keys\n/provider  list saved BYOK profiles\n/provider switch LABEL  switch active encrypted profile\n/status  show runtime and registered capability status\n/doctor  run local diagnostics\n/security  scan AllanVA source and vault permissions for security issues\n/brief  show device and project briefing\n/search QUERY  search the web with Tavily\n/plan TASK  generate a task plan\n/tools  list available AI tools and permission levels\n/check OPERATION  run a fixed workspace check (python_version, git_status, git_diff_stat, git_log, python_compile, python_tests)\n/audit  show recent tool execution events\n/workspace  show scoped workspace\n/memory  list saved notes\n/remember TEXT  save a memory note\n/forget ID  delete a memory note\n/clear  clear local conversation history\n/exit  quit")
+                print("/setup  change BYOK provider or keys\n/provider  list saved BYOK profiles\n/provider switch LABEL  switch active encrypted profile\n/status  show runtime and registered capability status\n/doctor  run local diagnostics\n/security  scan AllanVA source and vault permissions for security issues\n/brief  show device and project briefing\n/search QUERY  search the web with Tavily\n/plan TASK  generate a task plan\n/tools  list available AI tools and permission levels\n/project  ask AllanVA to inspect the current workspace project\n/check OPERATION  run a fixed workspace check (python_version, git_status, git_diff_stat, git_log, python_compile, python_tests)\n/audit  show recent tool execution events\n/workspace  show scoped workspace\n/memory  list saved notes\n/remember TEXT  save a memory note\n/forget ID  delete a memory note\n/clear  clear local conversation history\n/exit  quit")
                 continue
             if line == "/tools":
                 if agent.tools._nexus_load_error:
@@ -158,7 +158,7 @@ def main():
                 try:
                     from nexus import tools as nexus_tools
                     import os
-                    print(f"AllanVA 0.7.0 | BYOK active | NEXUS tools: {len(nexus_tools.TOOLS)} | AllanVA tools: {len(agent.tools._handlers)}")
+                    print(f"AllanVA 0.8.0 | BYOK active | NEXUS tools: {len(nexus_tools.TOOLS)} | AllanVA tools: {len(agent.tools._handlers)}")
                     print(f"Termux prefix: {os.environ.get('PREFIX', 'not detected')}")
                     print(f"Workspace: {agent.tools.workspace}")
                     print(f"NEXUS registry: {'available' if not agent.tools._nexus_load_error else agent.tools._nexus_load_error}")
