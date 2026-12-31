@@ -13,6 +13,9 @@ SKIP_DIRS = {
 MAX_SCAN_FILES = 2000
 MAX_SEARCH_FILE_BYTES = 256 * 1024
 MAX_QUERY_LENGTH = 200
+SENSITIVE_NAMES = {".env", ".env.local", ".env.production", "credentials.json",
+                   "secrets.json", "id_rsa", "id_ed25519"}
+SENSITIVE_SUFFIXES = {".pem", ".key", ".p12", ".pfx", ".sqlite", ".db"}
 
 
 class CodingError(ValueError):
@@ -125,6 +128,10 @@ def search_project(workspace: Path, query: str, path: str = ".",
     needle = query.casefold()
     for file in _walk_files(root):
         scanned += 1
+        if file.name.lower() in SENSITIVE_NAMES or file.suffix.lower() in SENSITIVE_SUFFIXES:
+            continue
+        if file.name.lower().startswith(".env"):
+            continue
         try:
             if file.stat().st_size > MAX_SEARCH_FILE_BYTES:
                 skipped_large += 1
@@ -142,8 +149,8 @@ def search_project(workspace: Path, query: str, path: str = ".",
                     "line": line_number,
                     "snippet": line.strip()[:240],
                 })
-                if len(matches) >= limit:
-                    return {"query": query, "matches": matches, "truncated": True,
+                if len(matches) > limit:
+                    return {"query": query, "matches": matches[:limit], "truncated": True,
                             "files_scanned": scanned, "skipped_large_files": skipped_large}
     return {"query": query, "matches": matches, "truncated": False,
             "files_scanned": scanned, "skipped_large_files": skipped_large}
