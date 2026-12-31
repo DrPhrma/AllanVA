@@ -190,8 +190,8 @@ class Agent:
         if memory_context:
             system_context += "\n\n" + memory_context
         messages = [{"role": "system", "content": system_context}] + self.memory.recent(24)
-        repair_attempts = 0
-        repair_limit_reached = False
+        repair_attempts = {}
+        repair_limit_reached = set()
         repairable_checks = {
             "python_compile", "python_tests", "gradle_build_debug",
             "gradle_test", "gradle_lint",
@@ -216,7 +216,7 @@ class Agent:
                     tool_args = {}
                 operation = tool_args.get("operation") if isinstance(tool_args, dict) else None
                 try:
-                    if name == "run_workspace_check" and operation in repairable_checks and repair_limit_reached:
+                    if name == "run_workspace_check" and operation in repairable_checks and operation in repair_limit_reached:
                         result = {
                             "success": False,
                             "error": "The two-attempt repair limit for this coding check has been reached. No further check was executed.",
@@ -250,19 +250,22 @@ class Agent:
                     content = json.dumps({"ok": False, "error": str(exc)})
                 messages.append({"role": "tool", "tool_call_id": call_id, "content": content})
                 if name == "run_workspace_check" and failed and operation in repairable_checks:
-                    if repair_attempts < 2:
-                        repair_attempts += 1
-                        repair_limit_reached = repair_attempts >= 2
+                    attempts = repair_attempts.get(operation, 0)
+                    if attempts < 2:
+                        attempts += 1
+                        repair_attempts[operation] = attempts
+                        if attempts >= 2:
+                            repair_limit_reached.add(operation)
                         messages.append({
                             "role": "system",
                             "content": (
                                 f"The approved {operation} check failed. This is bounded repair attempt "
-                                f"{repair_attempts} of 2. Diagnose the actual output, inspect relevant files, "
+                                f"{attempts} of 2. Diagnose the actual output, inspect relevant files, "
                                 "propose the smallest safe fix using approval-gated workspace writes, then "
                                 "rerun the same fixed check. Do not bypass approval or claim success without "
-                                "a passing result. This is the final repair attempt." if repair_limit_reached
+                                "a passing result. This is the final repair attempt." if attempts >= 2
                                 else f"The approved {operation} check failed. This is bounded repair attempt "
-                                f"{repair_attempts} of 2. Diagnose the actual output, inspect relevant files, "
+                                f"{attempts} of 2. Diagnose the actual output, inspect relevant files, "
                                 "propose the smallest safe fix using approval-gated workspace writes, then "
                                 "rerun the same fixed check. Do not bypass approval or claim success without "
                                 "a passing result."
