@@ -1,6 +1,7 @@
 """Termux command-line interface for AllanVA."""
 from __future__ import annotations
 import getpass
+import ipaddress
 import json
 import re
 import httpx
@@ -13,7 +14,15 @@ from nexus import config as nexus_config
 
 def valid_base_url(value: str) -> bool:
     parsed = urlparse(value)
-    return parsed.scheme == "https" and bool(parsed.netloc) and not parsed.username and not parsed.password
+    host = (parsed.hostname or "").lower()
+    try:
+        loopback = host == "localhost" or ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        loopback = False
+    return (
+        bool(parsed.netloc) and not parsed.username and not parsed.password
+        and (parsed.scheme == "https" or (parsed.scheme == "http" and loopback))
+    )
 
 def provider_slug(label: str) -> str:
     slug = re.sub(r"[^a-z0-9_-]+", "_", (label or "").strip().lower()).strip("_")
@@ -45,6 +54,7 @@ PROVIDER_CHOICES = [
     ("Gemini (OpenAI-compatible)", "https://generativelanguage.googleapis.com/v1beta/openai", "openai_compat"),
     ("Gemini (native API)", "https://generativelanguage.googleapis.com/v1beta", "gemini"),
     ("Anthropic Claude (native API)", "https://api.anthropic.com/v1", "anthropic"),
+    ("Local Ollama (localhost)", "http://127.0.0.1:11434/v1", "openai_compat"),
     ("DeepSeek", "https://api.deepseek.com/v1", "openai_compat"),
     ("Together AI", "https://api.together.xyz/v1", "openai_compat"),
     ("Cerebras", "https://api.cerebras.ai/v1", "openai_compat"),
@@ -126,8 +136,12 @@ def setup(vault: dict, passphrase: str) -> bool:
         if not valid_base_url(base):
             print("That address is not valid. Please use the HTTPS address from your provider.")
             return False
-        key = getpass.getpass("Paste your API key (it will stay hidden): ").strip()
-        if not key:
+        local_endpoint = urlparse(base).scheme == "http" and valid_base_url(base)
+        key = getpass.getpass(
+            "Local endpoint API key (press Enter if not required): " if local_endpoint
+            else "Paste your API key (it will stay hidden): "
+        ).strip()
+        if not key and not local_endpoint:
             print("No API key entered. Nothing was changed.")
             return False
 
