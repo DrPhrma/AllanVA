@@ -73,13 +73,41 @@ class Memory:
         self.db.execute("""CREATE TABLE IF NOT EXISTS memory_settings (
             key TEXT PRIMARY KEY, value TEXT NOT NULL)""")
         self.db.execute("""CREATE TABLE IF NOT EXISTS message_embeddings (
-            message_id INTEGER PRIMARY KEY,
+            message_id INTEGER NOT NULL,
             provider TEXT NOT NULL,
             model TEXT NOT NULL,
             dimensions INTEGER NOT NULL,
             vector_json TEXT NOT NULL,
             created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY(message_id, provider, model),
             FOREIGN KEY(message_id) REFERENCES messages(id) ON DELETE CASCADE)""")
+        embedding_pk = [
+            row[1] for row in sorted(
+                (row for row in self.db.execute("PRAGMA table_info(message_embeddings)").fetchall()
+                 if row[5]),
+                key=lambda row: row[5],
+            )
+        ]
+        if embedding_pk != ["message_id", "provider", "model"]:
+            self.db.execute("""CREATE TABLE message_embeddings_new (
+                message_id INTEGER NOT NULL,
+                provider TEXT NOT NULL,
+                model TEXT NOT NULL,
+                dimensions INTEGER NOT NULL,
+                vector_json TEXT NOT NULL,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY(message_id, provider, model),
+                FOREIGN KEY(message_id) REFERENCES messages(id) ON DELETE CASCADE)""")
+            self.db.execute(
+                "INSERT OR REPLACE INTO message_embeddings_new "
+                "(message_id,provider,model,dimensions,vector_json,created_at) "
+                "SELECT message_id,provider,model,dimensions,vector_json,created_at "
+                "FROM message_embeddings"
+            )
+            self.db.execute("DROP TABLE message_embeddings")
+            self.db.execute("ALTER TABLE message_embeddings_new RENAME TO message_embeddings")
+        self.db.execute("CREATE INDEX IF NOT EXISTS message_embeddings_lookup "
+                        "ON message_embeddings(provider,model,message_id)")
         self.db.execute("""CREATE TABLE IF NOT EXISTS agent_runs (
             run_id TEXT PRIMARY KEY,
             status TEXT NOT NULL,
@@ -315,7 +343,7 @@ class Memory:
             clean.append(number)
         self.db.execute(
             "INSERT INTO message_embeddings(message_id,provider,model,dimensions,vector_json) "
-            "VALUES(?,?,?,?,?) ON CONFLICT(message_id) DO UPDATE SET "
+            "VALUES(?,?,?,?,?) ON CONFLICT(message_id,provider,model) DO UPDATE SET "
             "provider=excluded.provider,model=excluded.model,dimensions=excluded.dimensions,"
             "vector_json=excluded.vector_json,created_at=CURRENT_TIMESTAMP",
             (int(message_id), str(provider), str(model), len(clean),
