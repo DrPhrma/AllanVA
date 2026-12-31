@@ -106,6 +106,10 @@ No provider key is copied into source files, tool audit events, Git history or s
 
 For OCR and scanned PDFs, install the Tesseract and Poppler packages. For voice, battery, clipboard, notifications, text-to-speech and background diagnostics scheduling, install the Termux:API Android companion app from the same trusted source as Termux, install the `termux-api` package, and grant Android permissions only when needed. Android's JobScheduler enforces a minimum periodic interval of 15 minutes, and actual execution timing is controlled by Android. For shared-storage features, run `termux-setup-storage` and grant the permission. Git and media helpers use the packages installed by the setup script.
 
+## Android device controls
+
+With the official Termux:API app and matching `termux-api` package installed, AllanVA can request user-approved changes to supported audio streams (`volume_up`, `volume_down`, `volume_set`), screen brightness (0-255), and flashlight state. These commands are surfaced through the `control_device` tool. Each setting change requires AllanVA's interactive approval prompt. Run the device capability check to see whether `termux-volume`, `termux-brightness`, and `termux-torch` are installed. Missing commands are reported rather than silently substituted.
+
 ## Shizuku setup for advanced Android controls
 
 Shizuku is optional. AllanVA detects whether the `rish` terminal bridge is installed, provides a guided setup tool, and has a separate explicit authorization check. It does not pair devices, start Shizuku, or grant permissions silently.
