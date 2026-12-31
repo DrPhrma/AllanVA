@@ -103,8 +103,8 @@ class ToolRegistryTests(unittest.TestCase):
         approvals = []
         registry = ToolRegistry(self.root, approval_callback=lambda message: approvals.append(message) or True)
         duplicate = {"files": [
-            {"path": "src/../same.py", "content": "a", "overwrite": False},
-            {"path": "same.py", "content": "b", "overwrite": False},
+            {"path": "same.py", "content": "a", "overwrite": False},
+            {"path": "./same.py", "content": "b", "overwrite": False},
         ]}
         with self.assertRaises(ToolError):
             registry.execute("write_workspace_files", json.dumps(duplicate))
