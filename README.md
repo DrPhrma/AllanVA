@@ -213,6 +213,10 @@ AllanVA now checkpoints multi-step agent runs locally. Use `/runs` to inspect sa
 
 If interruption occurs after a tool is marked as started, AllanVA will **not repeat that action**. It inserts an explicit unknown-outcome result, marks later queued tool calls as not executed, and tells the model to ask you to verify before proposing another action. Each resumed tool action still passes through its normal approval gate.
 
+## Office document text indexing
+
+The document indexer extracts searchable text from PDF, DOCX, XLSX, PPTX, ODT, ODS and ODP files, plus TXT, Markdown and CSV. Spreadsheet values and slide/paragraph text are indexed with size and archive-expansion limits. This is text extraction for search and context, not a full-fidelity office editor or layout-preserving converter. Legacy binary DOC/XLS/PPT formats remain unsupported.
+
 ## Local reminders
 
 AllanVA supports local reminders stored in `~/.nexus/reminders.sqlite3`. Add one with a timezone-aware ISO-8601 timestamp:
