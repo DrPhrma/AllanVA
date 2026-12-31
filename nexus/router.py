@@ -565,6 +565,82 @@ def _call_gemini(cfg, messages, model, tools, temperature):
     }
 
 
+
+def embed_texts(texts: list[str], model: str, provider: str | None = None,
+                task_type: str = "RETRIEVAL_DOCUMENT") -> dict:
+    """Create BYOK embeddings for an explicit, opt-in local memory index.
+
+    Supports OpenAI-compatible /embeddings endpoints and native Gemini batch
+    embeddings. Anthropic does not provide a native embeddings endpoint.
+    """
+    if not isinstance(texts, list) or not texts or len(texts) > 48:
+        raise RouterError("Embedding input must contain 1 to 48 texts.")
+    clean = []
+    for item in texts:
+        if not isinstance(item, str) or not item.strip() or len(item) > 1800:
+            raise RouterError("Each embedding text must contain 1 to 1800 characters.")
+        clean.append(item)
+    active, _ = get_active_provider()
+    pname = (provider or active).strip().lower()
+    cfg = provider_configs().get(pname)
+    if not cfg:
+        raise RouterError("Embedding provider is not configured.")
+    if not cfg.get("has_key") and cfg.get("requires_key"):
+        raise RouterError("Embedding provider credentials are unavailable.")
+    kind = cfg.get("kind")
+    if kind == "anthropic":
+        raise RouterError("Anthropic does not provide a native embeddings API. Choose an OpenAI-compatible or Gemini embedding provider.")
+    assert_usage_allowed(pname)
+    started = time.monotonic()
+    if kind == "openai_compat":
+        headers = {"Authorization": "Bearer " + cfg["api_key"]} if cfg.get("api_key") else {}
+        response = _post_json(
+            cfg["base_url"].rstrip("/") + "/embeddings",
+            {"model": model, "input": clean},
+            headers,
+        )
+        rows = response.get("data") or []
+        rows = sorted(rows, key=lambda item: int(item.get("index", 0)))
+        vectors = [row.get("embedding") for row in rows if isinstance(row, dict)]
+        usage = response.get("usage") or {}
+        token_count = int(usage.get("total_tokens") or 0)
+        estimated = not bool(token_count)
+    elif kind == "gemini":
+        requests = [{
+            "model": "models/" + model.removeprefix("models/"),
+            "content": {"parts": [{"text": item}]},
+            "taskType": task_type,
+        } for item in clean]
+        response = _post_json(
+            cfg["base_url"].rstrip("/") + "/models/" +
+            model.removeprefix("models/") + ":batchEmbedContents",
+            {"requests": requests},
+            {"x-goog-api-key": cfg["api_key"]},
+        )
+        vectors = [row.get("values") for row in response.get("embeddings", [])
+                   if isinstance(row, dict)]
+        usage = response.get("usageMetadata") or {}
+        token_count = int(usage.get("promptTokenCount") or 0)
+        estimated = not bool(token_count)
+    else:
+        raise RouterError("This provider type does not support embeddings.")
+    if len(vectors) != len(clean) or any(
+        not isinstance(vector, list) or not 8 <= len(vector) <= 4096
+        for vector in vectors
+    ):
+        raise RouterError("Embedding provider returned an invalid vector response.")
+    dimensions = {len(vector) for vector in vectors}
+    if len(dimensions) != 1:
+        raise RouterError("Embedding provider returned inconsistent vector dimensions.")
+    if not token_count:
+        token_count = sum(max(1, len(item.split())) for item in clean)
+    record_usage(pname, model, token_count, 0, token_count,
+                 int((time.monotonic() - started) * 1000), True)
+    return {"provider": pname, "model": model, "vectors": vectors,
+            "dimensions": next(iter(dimensions)), "texts": len(clean),
+            "usage_tokens_estimated": estimated}
+
+
 def route_chat(messages: list[dict], provider: str | None = None, model: str | None = None, tools: list[dict] | None = None, allow_fallback: bool = True, temperature: float = 0.2) -> dict:
     cfgs = provider_configs()
     active, chain = get_active_provider()
