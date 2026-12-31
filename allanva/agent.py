@@ -44,6 +44,13 @@ class Agent:
                                ensure_ascii=False))
         except Exception:
             pass
+        try:
+            history = self.memory.search_history(query, limit=8)
+            if history:
+                blocks.append("Relevant older conversation excerpts (historical context, may be incomplete):\\n" +
+                    json.dumps(history, ensure_ascii=False))
+        except Exception:
+            pass
         if nexus_memory is not None:
             try:
                 recalled = nexus_memory.recall(query=query, limit=10)
@@ -77,7 +84,7 @@ class Agent:
         if memory_context:
             system_context += "\\n\\n" + memory_context
         messages = [{"role": "system", "content": system_context}] + self.memory.recent(24)
-        for _ in range(4):
+        for _ in range(8):
             message = self.client.complete_message(messages, tools=self.tools.definitions)
             calls = message.get("tool_calls") or []
             if not calls:
@@ -118,7 +125,7 @@ class Agent:
                     self.memory.record_tool_event(name or "unknown", "error", {"error": str(exc)})
                     content = json.dumps({"ok": False, "error": str(exc)})
                 messages.append({"role": "tool", "tool_call_id": call_id, "content": content})
-        raise RuntimeError("Tool-call limit reached. Ask a narrower question or continue in a new turn.")
+        raise RuntimeError("Tool-call limit reached after 8 rounds. Continue with a narrower next step.")
 
     def plan(self, task: str) -> str:
         prompt = ("Break this task into a practical, ordered plan. Identify permissions, risks, "
