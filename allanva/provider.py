@@ -93,7 +93,7 @@ class OpenAICompatible:
                         "Authorization": f"Bearer {self.api_key}",
                         "Content-Type": "application/json",
                     },
-                    json=payload,
+                    json=copy.deepcopy(payload),
                     timeout=httpx.Timeout(90.0, connect=15.0),
                     follow_redirects=False,
                 )
