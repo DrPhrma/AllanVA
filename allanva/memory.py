@@ -127,6 +127,24 @@ class Memory:
             for row in rows
         ]
 
+    def history_candidates(self, limit: int = 40, exclude_recent: int = 24) -> list[dict]:
+        """Return bounded older turns for model-assisted paraphrase retrieval."""
+        count = max(1, min(int(limit), 60))
+        keep = max(8, min(int(exclude_recent), 100))
+        cutoff = self.db.execute(
+            "SELECT id FROM messages ORDER BY id DESC LIMIT 1 OFFSET ?", (keep - 1,)
+        ).fetchone()
+        if not cutoff:
+            return []
+        rows = self.db.execute(
+            "SELECT id,role,content,created_at FROM messages "
+            "WHERE id<? ORDER BY id DESC LIMIT ?", (int(cutoff[0]), count)
+        ).fetchall()
+        return [
+            {"id": row[0], "role": row[1], "content": row[2], "created_at": row[3]}
+            for row in rows
+        ]
+
     def save_summary(self, summary: str, last_message_id: int) -> None:
         clean = _redact_secrets(str(summary or "").strip())
         if not clean or len(clean) > 8000:
