@@ -36,6 +36,38 @@ class MemoryNotesTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.memory.add_note("x" * 2001)
 
+    def test_rolling_summary_only_covers_messages_outside_recent_context(self):
+        for i in range(30):
+            self.memory.add("user", f"Conversation detail {i}")
+        pending = self.memory.messages_for_summary(keep_recent=24, limit=60)
+        self.assertEqual(len(pending), 6)
+        self.assertEqual(pending[0]["content"], "Conversation detail 0")
+        self.assertEqual(pending[-1]["content"], "Conversation detail 5")
+        self.memory.save_summary("Project uses a local-first Termux assistant.", pending[-1]["id"])
+        self.assertIn("local-first", self.memory.conversation_summary())
+        self.assertEqual(self.memory.messages_for_summary(keep_recent=24), [])
+
+    def test_rolling_summary_advances_incrementally_and_redacts_secrets(self):
+        for i in range(30):
+            self.memory.add("user", f"Old item {i}")
+        first = self.memory.messages_for_summary()
+        self.memory.save_summary("Summary with api_key=secret-value", first[-1]["id"])
+        self.assertNotIn("secret-value", self.memory.conversation_summary())
+        for i in range(12):
+            self.memory.add("assistant", f"New item {i}")
+        next_batch = self.memory.messages_for_summary()
+        self.assertEqual(len(next_batch), 12)
+        self.assertEqual(next_batch[0]["content"], "Old item 6")
+        self.assertEqual(next_batch[-1]["content"], "Old item 17")
+
+    def test_summary_size_and_cursor_are_validated(self):
+        with self.assertRaisesRegex(ValueError, "1 to 8000"):
+            self.memory.save_summary(" ", 1)
+        with self.assertRaisesRegex(ValueError, "8000"):
+            self.memory.save_summary("x" * 8001, 1)
+        with self.assertRaisesRegex(ValueError, "cursor"):
+            self.memory.save_summary("valid summary", -1)
+
     def test_search_history_retrieves_relevant_older_turns(self):
         self.memory.add("user", "We chose the AllanVA Termux branch for the assistant project.")
         self.memory.add("assistant", "The Termux-first plan keeps the Android APK deferred.")
