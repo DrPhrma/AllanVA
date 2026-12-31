@@ -59,7 +59,7 @@ def _write_archive_file(archive, path: Path, rel: str) -> int:
     """Snapshot SQLite through its backup API so committed WAL pages are included."""
     with path.open("rb") as source_file:
         header = source_file.read(16)
-    if header == b"SQLite format 3\\x00":
+    if header == b"SQLite format 3\x00":
         with tempfile.TemporaryDirectory(prefix="allanva-sqlite-backup-") as tmp:
             snapshot = Path(tmp) / "snapshot.sqlite3"
             source = sqlite3.connect(
