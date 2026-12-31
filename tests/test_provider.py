@@ -38,6 +38,54 @@ class ProviderRetryTests(unittest.TestCase):
                 provider().complete_message([{"role": "user", "content": "hi"}])
         self.assertEqual(post.call_count, 1)
 
+    def test_retries_without_temperature_for_reasoning_model(self):
+        url = "https://api.example.test/v1/chat/completions"
+        rejected = httpx.Response(
+            400, json={"error": {"message": "Unsupported parameter: temperature"}},
+            request=httpx.Request("POST", url),
+        )
+        accepted = httpx.Response(
+            200, json={"choices": [{"message": {"role": "assistant", "content": "reasoned"}}]},
+            request=httpx.Request("POST", url),
+        )
+        with patch("allanva.provider.httpx.post", side_effect=[rejected, accepted]) as post:
+            result = provider().complete_message([{"role": "user", "content": "solve"}])
+        self.assertEqual(result["content"], "reasoned")
+        self.assertIn("temperature", post.call_args_list[0].kwargs["json"])
+        self.assertNotIn("temperature", post.call_args_list[1].kwargs["json"])
+
+    def test_retries_without_strict_schema_when_gateway_rejects_it(self):
+        url = "https://api.example.test/v1/chat/completions"
+        rejected = httpx.Response(
+            400, json={"error": {"message": "Strict JSON schema is not supported"}},
+            request=httpx.Request("POST", url),
+        )
+        accepted = httpx.Response(
+            200, json={"choices": [{"message": {"role": "assistant", "content": "ok"}}]},
+            request=httpx.Request("POST", url),
+        )
+        tools = [{"type": "function", "function": {
+            "name": "example", "strict": True,
+            "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
+        }}]
+        with patch("allanva.provider.httpx.post", side_effect=[rejected, accepted]) as post:
+            result = provider().complete_message([{"role": "user", "content": "run"}], tools=tools)
+        self.assertEqual(result["content"], "ok")
+        self.assertIn("strict", post.call_args_list[0].kwargs["json"]["tools"][0]["function"])
+        self.assertNotIn("strict", post.call_args_list[1].kwargs["json"]["tools"][0]["function"])
+
+    def test_unsupported_tool_calling_is_reported_not_silently_downgraded(self):
+        url = "https://api.example.test/v1/chat/completions"
+        rejected = httpx.Response(
+            400, json={"error": {"message": "Tools are not supported"}},
+            request=httpx.Request("POST", url),
+        )
+        with patch("allanva.provider.httpx.post", return_value=rejected) as post:
+            with self.assertRaisesRegex(ProviderError, "Tools are not supported"):
+                provider().complete_message([{"role": "user", "content": "run"}],
+                    tools=[{"type": "function", "function": {"name": "x"}}])
+        self.assertEqual(post.call_count, 1)
+
     def test_http_endpoint_is_rejected(self):
         with self.assertRaisesRegex(ProviderError, "HTTPS"):
             OpenAICompatible({
