@@ -51,6 +51,11 @@ class Memory:
         self.db.execute("""CREATE TABLE IF NOT EXISTS saved_notes (
             id INTEGER PRIMARY KEY, content TEXT NOT NULL,
             created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)""")
+        self.db.execute("""CREATE TABLE IF NOT EXISTS conversation_summary (
+            id INTEGER PRIMARY KEY CHECK(id=1),
+            summary TEXT NOT NULL,
+            last_message_id INTEGER NOT NULL DEFAULT 0,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)""")
         self._fts_available = self._setup_history_index()
         self.db.commit()
 
@@ -88,10 +93,54 @@ class Memory:
             # Some Python/SQLite builds omit FTS5. Conversation search remains usable.
             return False
 
-    def add(self, role: str, content: str):
+    def add(self, role: str, content: str) -> int:
         safe_content = _redact_secrets(str(content))
-        self.db.execute("INSERT INTO messages(role,content) VALUES(?,?)", (role, safe_content))
+        cursor = self.db.execute(
+            "INSERT INTO messages(role,content) VALUES(?,?)", (role, safe_content)
+        )
         self.db.commit()
+        return int(cursor.lastrowid)
+
+    def summary_state(self) -> dict:
+        row = self.db.execute(
+            "SELECT summary,last_message_id,updated_at FROM conversation_summary WHERE id=1"
+        ).fetchone()
+        return dict(row) if row else {"summary": "", "last_message_id": 0}
+
+    def messages_for_summary(self, keep_recent: int = 24, limit: int = 60) -> list[dict]:
+        keep = max(8, min(int(keep_recent), 100))
+        count = max(1, min(int(limit), 100))
+        cutoff = self.db.execute(
+            "SELECT id FROM messages ORDER BY id DESC LIMIT 1 OFFSET ?", (keep - 1,)
+        ).fetchone()
+        if not cutoff:
+            return []
+        state = self.summary_state()
+        rows = self.db.execute(
+            "SELECT id,role,content,created_at FROM messages "
+            "WHERE id>? AND id<=? ORDER BY id ASC LIMIT ?",
+            (int(state.get("last_message_id", 0)), int(cutoff[0]), count),
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+    def save_summary(self, summary: str, last_message_id: int) -> None:
+        clean = _redact_secrets(str(summary or "").strip())
+        if not clean or len(clean) > 8000:
+            raise ValueError("Conversation summary must contain 1 to 8000 characters.")
+        last_id = int(last_message_id)
+        if last_id < 0:
+            raise ValueError("Summary message cursor is invalid.")
+        self.db.execute(
+            "INSERT INTO conversation_summary(id,summary,last_message_id) VALUES(1,?,?) "
+            "ON CONFLICT(id) DO UPDATE SET summary=excluded.summary, "
+            "last_message_id=MAX(conversation_summary.last_message_id,excluded.last_message_id), "
+            "updated_at=CURRENT_TIMESTAMP",
+            (clean, last_id),
+        )
+        self.db.commit()
+
+    def conversation_summary(self) -> str:
+        return str(self.summary_state().get("summary") or "")
 
     def recent(self, limit: int = 16) -> list[dict]:
         rows = self.db.execute(
