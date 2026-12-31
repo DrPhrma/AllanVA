@@ -202,7 +202,7 @@ python -m nexus.backup create ~/storage/downloads/allanva-backup.avb
 python -m nexus.backup restore ~/storage/downloads/allanva-backup.avb
 ```
 
-Create asks for a new backup password twice. Restore asks for that password. The backup uses Scrypt-derived Fernet encryption, restrictive file permissions, bounded archive sizes, path/link validation, and rollback if a restore write fails. It never overwrites an existing backup file. Files absent from the backup are left untouched. Stop AllanVA before creating or restoring a backup so live SQLite/session files are not changing. Keep the backup password separately: it cannot be recovered. Automated tests cover encryption, wrong passwords, traversal rejection and symlink/WAL exclusions. Real-device restore acceptance is still required before calling this feature fully verified.
+Create asks for a new backup password twice. Restore asks for that password. The backup uses Scrypt-derived Fernet encryption, restrictive file permissions, bounded archive sizes, path/link validation, and rollback if a restore write fails. It never overwrites an existing backup file. Files absent from the backup are left untouched. SQLite databases are snapshotted through SQLite's backup API, including committed WAL pages, with an integrity check. Stop AllanVA before creating or restoring a backup anyway so related session/config files remain consistent as a set. Keep the backup password separately: it cannot be recovered. Automated tests cover encryption, wrong passwords, traversal rejection and symlink/WAL exclusions. Real-device restore acceptance is still required before calling this feature fully verified.
 
 ## Optional semantic memory embeddings
 
@@ -212,6 +212,7 @@ In the chat CLI:
 ```text
 /memory embeddings status
 /memory embeddings on text-embedding-3-small
+/memory embeddings backfill 120
 /memory embeddings off
 ```
 
