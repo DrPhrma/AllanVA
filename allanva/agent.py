@@ -128,6 +128,43 @@ class Agent:
         except Exception:
             return ""
 
+    def backfill_vector_memory(self, limit: int = 120) -> dict:
+        """Explicitly backfill a bounded number of older turns into the opt-in vector index."""
+        settings = self.memory.embedding_settings()
+        if not settings.get("enabled"):
+            return {"ok": False, "error": "Semantic embeddings are disabled. Enable them explicitly first."}
+        provider_name = str(settings.get("provider") or "")
+        model = str(settings.get("model") or "")
+        if not provider_name or not model:
+            return {"ok": False, "error": "No embedding provider/model is configured."}
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 500:
+            return {"ok": False, "error": "Backfill limit must be between 1 and 500 messages."}
+        from nexus import router
+        indexed = 0
+        while indexed < limit:
+            batch = self.memory.embedding_candidates(
+                provider_name, model, limit=min(48, limit - indexed),
+                exclude_recent=24
+            )
+            if not batch:
+                break
+            result = router.embed_texts(
+                [row["content"] for row in batch], model,
+                provider=provider_name, task_type="RETRIEVAL_DOCUMENT"
+            )
+            vectors = result.get("vectors") or []
+            if len(vectors) != len(batch):
+                raise ValueError("Embedding provider returned a different number of vectors than requested.")
+            for row, vector in zip(batch, vectors):
+                self.memory.save_embedding(row["id"], provider_name, model, vector)
+                indexed += 1
+        state = self.memory.embedding_settings()
+        return {"ok": True, "provider": provider_name, "model": model,
+                "indexed_this_run": indexed,
+                "indexed_messages": state["indexed_messages"],
+                "pending_messages": state["pending_messages"],
+                "limit": limit}
+
     def _vector_history_context(self, query: str) -> str:
         """Retrieve older turns from the explicitly enabled persistent vector index."""
         try:
@@ -139,19 +176,7 @@ class Agent:
             if not provider_name or not model:
                 return ""
             from nexus import router
-            candidates = self.memory.embedding_candidates(
-                provider_name, model, limit=24, exclude_recent=24
-            )
-            for offset in range(0, len(candidates), 24):
-                batch = candidates[offset:offset + 24]
-                result = router.embed_texts(
-                    [row["content"] for row in batch], model,
-                    provider=provider_name, task_type="RETRIEVAL_DOCUMENT"
-                )
-                for row, vector in zip(batch, result["vectors"]):
-                    self.memory.save_embedding(
-                        row["id"], provider_name, model, vector
-                    )
+            self.backfill_vector_memory(limit=24)
             query_result = router.embed_texts(
                 [query[:1800]], model, provider=provider_name,
                 task_type="RETRIEVAL_QUERY"
