@@ -272,15 +272,6 @@ class Agent:
                             ),
                         })
                     else:
-                        repair_limit_reached = True
-                        messages.append({
-                            "role": "system",
-                            "content": (
-                                f"The {operation} check has failed after two repair attempts. Stop modifying "
-                                "files for this check and report the remaining failure and evidence honestly."
-                            ),
-                        })
-                    else:
                         messages.append({
                             "role": "system",
                             "content": (
