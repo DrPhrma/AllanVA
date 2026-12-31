@@ -341,7 +341,7 @@ SCHEMAS = [{
     "type": "function",
     "function": {
         "name": "manage_reminders",
-        "description": "Add, list or delete local reminders. Add requires an ISO-8601 date/time with timezone offset. Android JobScheduler delivery is best-effort and may be delayed up to 15 minutes or longer by battery restrictions. Add/delete require approval.",
+        "description": "Add, list, delete or export local reminders. Add requires an ISO-8601 date/time with timezone offset. Android JobScheduler delivery is best-effort and may be delayed up to 15 minutes or longer by battery restrictions. Add/delete/export require approval.",
         "parameters": {
             "type": "object",
             "properties": {
@@ -349,7 +349,9 @@ SCHEMAS = [{
                 "title": {"type": "string"},
                 "due_at": {"type": "string"},
                 "id": {"type": "integer"},
-                "limit": {"type": "integer"},\n                "path": {"type": "string"},\n                "include_sent": {"type": "boolean"},
+                "limit": {"type": "integer"},
+                "path": {"type": "string"},
+                "include_sent": {"type": "boolean"},
             },
             "required": ["action"],
         },
