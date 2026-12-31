@@ -5,7 +5,6 @@ import math
 import os
 import re
 import sqlite3
-import urllib.parse
 from .security import APP_DIR
 
 DB = APP_DIR / "memory.sqlite3"
