@@ -554,7 +554,7 @@ class Memory:
             cur = self.db.execute(
                 "UPDATE agent_runs SET status=?,messages_json=?,current_tool_json=?,"
                 "metadata_json=?,last_error=?,updated_at=CURRENT_TIMESTAMP WHERE run_id=?",
-                (status, serialized, tool_json, metadata_json, str(last_error)[:500], run_id),
+                (status, serialized, tool_json, metadata_json, _redact_secrets(str(last_error)[:500]), run_id),
             )
             if cur.rowcount == 0:
                 raise ValueError("Agent run was not found.")
