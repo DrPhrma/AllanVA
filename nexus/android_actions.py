@@ -5,6 +5,8 @@ import subprocess
 import shlex
 from pathlib import Path
 import re
+import signal
+import time
 import xml.etree.ElementTree as ET
 
 DEFAULT_ALLOWED_PACKAGES = {
@@ -150,18 +152,35 @@ def android_action(
 def _rish_fixed(command: str, timeout: int = 15) -> dict:
     if not shutil.which("rish"):
         return {"ok": False, "error": "rish is not available. Start Shizuku and authorize Termux."}
+    proc = None
     try:
-        proc = subprocess.run(
-            ["rish", "-c", command], capture_output=True, text=True,
-            errors="replace", timeout=timeout, shell=False,
+        proc = subprocess.Popen(
+            ["rish", "-c", command], stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE, text=True, errors="replace",
+            start_new_session=True, shell=False,
         )
-    except subprocess.TimeoutExpired:
-        return {"ok": False, "error": "Android UI command timed out."}
+        try:
+            stdout, stderr = proc.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            try:
+                os.killpg(proc.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+            try:
+                stdout, stderr = proc.communicate(timeout=1)
+            except subprocess.TimeoutExpired:
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                stdout, stderr = proc.communicate()
+            return {"ok": False, "error": "Android UI command timed out.",
+                    "stdout": (stdout or "")[:1000], "stderr": (stderr or "")[:1000]}
     except OSError as exc:
         return {"ok": False, "error": "Could not start Shizuku bridge: " + type(exc).__name__}
     return {"ok": proc.returncode == 0, "returncode": proc.returncode,
-            "stdout": (proc.stdout or "")[:1200000],
-            "stderr": (proc.stderr or "")[:1000]}
+            "stdout": (stdout or "")[:1200000],
+            "stderr": (stderr or "")[:1000]}
 
 
 def _screen_nodes() -> tuple[list[dict], str | None]:
