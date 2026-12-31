@@ -404,11 +404,11 @@ class ToolRegistry:
 
                 fd, temp_name = tempfile.mkstemp(prefix=".allanva-stage-", dir=str(target.parent))
                 staged_path = Path(temp_name)
+                staged.append((item, staged_path))
                 with os.fdopen(fd, "wb") as handle:
                     handle.write(item["content"])
                     handle.flush()
                 os.chmod(staged_path, 0o600)
-                staged.append((item, staged_path))
 
             # Stage every file first. Existing files are moved aside so ordinary
             # write failures can restore the previous contents.
