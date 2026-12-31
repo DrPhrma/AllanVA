@@ -43,6 +43,9 @@ def detect_capabilities() -> dict:
         "termux-clipboard-set",
         "termux-tts-speak",
         "termux-speech-to-text",
+        "termux-volume",
+        "termux-brightness",
+        "termux-torch",
     ]
     cmds = {c: _cmd_info(c) for c in termux_cmds}
     bridges = {
