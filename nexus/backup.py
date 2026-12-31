@@ -47,7 +47,7 @@ def _derive(password: str, salt: bytes) -> bytes:
 
 def _safe_rel(name: str) -> PurePosixPath:
     rel = PurePosixPath(name)
-    if rel.is_absolute() or not rel.parts or any(p in ("", ".", "..") for p in rel.parts):
+    if rel.is_absolute() or len(rel.parts) < 2 or "\\\\" in name or "\\0" in name or any(p in ("", ".", "..") for p in rel.parts):
         raise BackupError("Backup contains an unsafe path.")
     if rel.parts[0] not in ("allanva", "nexus"):
         raise BackupError("Backup contains a path outside the allowed data folders.")
@@ -94,7 +94,7 @@ def _collect(roots):
 
 def create_backup(output, roots=None, passphrase=None):
     roots = roots or _roots()
-    password = passphrase if passphrase is not None else getpass("New backup password (12+ characters): ")
+    if passphrase is None:\n        password = getpass("New backup password (12+ characters): ")\n        confirm = getpass("Repeat backup password: ")\n        if password != confirm:\n            raise BackupError("Backup passwords did not match. No backup was written.")\n    else:\n        password = passphrase
     salt = os.urandom(16)
     plain, count, total = _collect(roots)
     token = Fernet(_derive(password, salt)).encrypt(plain)
