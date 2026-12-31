@@ -188,7 +188,7 @@ def inspect_screen(_args: dict | None = None) -> dict:
 
 
 def _bounds_center(value: str):
-    match = re.fullmatch(r"\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]", value or "")
+    match = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", value or "")
     if not match:
         return None
     x1, y1, x2, y2 = map(int, match.groups())
