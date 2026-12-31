@@ -25,7 +25,7 @@ class ToolPermissionClassificationTests(unittest.TestCase):
             "required_each_time", "NEXUS_on_screen_confirmation",
             "required_for_schedule_or_cancel",
             "required_for_save_run_disable_delete",
-            "required_for_add_delete",
+            "required_for_add_delete", "required_for_add_delete_export",
         }
         for name in required:
             with self.subTest(tool=name):
