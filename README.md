@@ -112,7 +112,7 @@ For OCR and scanned PDFs, install the Tesseract and Poppler packages. For voice,
 
 ## Local music library
 
-`search_music` searches audio files in shared phone storage by title, artist, album, or genre. Install/update AllanVA's dependencies to include Mutagen for embedded audio tags; filenames are used when tags are unavailable. `create_music_playlist` creates an M3U8 file in `Music/AllanVA Playlists` after interactive approval. Existing playlists are never overwritten. This is a local playlist file, not a change to a Spotify, YouTube Music, or other streaming account. Streaming-service playlist editing needs a separate official provider API and user-authorized account connection.
+`search_music` searches audio files in shared phone storage by title, artist, album, or genre. Install/update AllanVA's dependencies to include Mutagen for embedded audio tags; filenames are used when tags are unavailable. `create_music_playlist` creates an M3U8 file in `Music/AllanVA Playlists` after interactive approval. Existing playlists are never overwritten. `list_music_playlists` lists those local playlists and reports track/missing-file counts; `search_music_playlists` finds tracks or playlists by name. Playlist reading is bounded, ignores symlinked playlist files, and ignores entries resolving outside shared storage. These are local playlist files, not changes to Spotify, YouTube Music, or another streaming account. Streaming-service playlist editing needs a separate official provider API and user-authorized account connection.
 
 ## Android device controls
 
