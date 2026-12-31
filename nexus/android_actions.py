@@ -13,7 +13,7 @@ DEFAULT_ALLOWED_PACKAGES = {
     "com.termux",
 }
 ALLOWLIST_FILE = Path.home() / ".nexus" / "android_allowed_packages.json"
-_PKG_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z0-9_]+)+$")
+_PKG_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z0-9_]+)+$")
 
 
 def _load_allowed_packages():
@@ -32,7 +32,9 @@ def _persist_allowed_packages():
     if ALLOWLIST_FILE.is_symlink():
         raise OSError("Refusing to write through a symlinked Android allow-list file.")
     temp = ALLOWLIST_FILE.with_suffix(".tmp")
-    temp.write_text(json.dumps(sorted(ALLOWED_PACKAGES), indent=2) + "\\n", encoding="utf-8")
+    if temp.is_symlink():
+        raise OSError("Refusing to write through a symlinked temporary allow-list file.")
+    temp.write_text(json.dumps(sorted(ALLOWED_PACKAGES), indent=2) + "\n", encoding="utf-8")
     os.chmod(temp, 0o600)
     temp.replace(ALLOWLIST_FILE)
     os.chmod(ALLOWLIST_FILE, 0o600)
