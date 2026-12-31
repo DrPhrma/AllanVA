@@ -48,8 +48,9 @@ class VoiceSessionTests(unittest.TestCase):
         process.communicate.side_effect = [subprocess.TimeoutExpired(["speech"], 1), ("", "")]
         with patch("nexus.voice.os.killpg") as killpg:
             voice._stop_process(process)
-        killpg.assert_called_once()
-        self.assertEqual(killpg.call_args.args, (4444, voice.signal.SIGTERM))
+        self.assertEqual(killpg.call_count, 2)
+        self.assertEqual(killpg.call_args_list[0].args, (4444, voice.signal.SIGTERM))
+        self.assertEqual(killpg.call_args_list[1].args, (4444, voice.signal.SIGKILL))
 
 
 if __name__ == "__main__":
