@@ -86,6 +86,10 @@ Memory retrieval is local. Older-history search is bounded keyword retrieval, no
 
 For the strongest reasoning, configure a capable reasoning/general-purpose model that supports OpenAI-compatible chat completions and tool calling. AllanVA does not silently switch models or send prompts to another provider. Provider/model availability, context limits, tool calling quality and costs are controlled by the user's chosen provider.
 
+Provider compatibility is adaptive within the OpenAI-compatible Chat Completions format: if an endpoint explicitly rejects an optional `temperature`, `tool_choice` or strict function-schema setting, AllanVA retries with that unsupported option removed. It does not silently remove the actual tools or pretend tool calling works when the endpoint rejects it. This helps with reasoning models and gateways that implement slightly different subsets of the format.
+
+"Any API key" still has a compatibility boundary: the key must belong to a provider endpoint that accepts the configured HTTPS OpenAI-compatible Chat Completions API, and the selected model must support the features needed. A native Anthropic, Gemini, or other vendor-specific key/endpoint is not automatically interchangeable. It needs a dedicated provider adapter and that provider's own request/response format. A key also cannot grant access to a model, quota or feature that the provider account does not have.
+
 ## Workspace coding workflow
 
 AllanVA 0.8.0 adds bounded project discovery inside `~/allanva-workspace`:
