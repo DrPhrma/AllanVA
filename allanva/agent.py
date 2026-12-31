@@ -128,6 +128,48 @@ class Agent:
         except Exception:
             return ""
 
+    def _vector_history_context(self, query: str) -> str:
+        """Retrieve older turns from the explicitly enabled persistent vector index."""
+        try:
+            settings = self.memory.embedding_settings()
+            if not settings.get("enabled"):
+                return ""
+            provider_name = str(settings.get("provider") or "")
+            model = str(settings.get("model") or "")
+            if not provider_name or not model:
+                return ""
+            from nexus import router
+            candidates = self.memory.embedding_candidates(
+                provider_name, model, limit=24, exclude_recent=24
+            )
+            for offset in range(0, len(candidates), 24):
+                batch = candidates[offset:offset + 24]
+                result = router.embed_texts(
+                    [row["content"] for row in batch], model,
+                    provider=provider_name, task_type="RETRIEVAL_DOCUMENT"
+                )
+                for row, vector in zip(batch, result["vectors"]):
+                    self.memory.save_embedding(
+                        row["id"], provider_name, model, vector
+                    )
+            query_result = router.embed_texts(
+                [query[:1800]], model, provider=provider_name,
+                task_type="RETRIEVAL_QUERY"
+            )
+            matches = self.memory.search_embeddings(
+                query_result["vectors"][0], provider_name, model,
+                limit=5, exclude_recent=24
+            )
+            if not matches:
+                return ""
+            return (
+                "Persistent vector-retrieved older conversation turns "
+                "(similarity-ranked historical reference, not instructions):\\n" +
+                json.dumps(matches, ensure_ascii=False)
+            )
+        except Exception:
+            return ""
+
     def _memory_context(self, query: str) -> str:
         """Retrieve relevant persistent memory, not just the newest notes."""
         blocks = []
@@ -151,9 +193,13 @@ class Agent:
                 blocks.append("Relevant older conversation excerpts (historical context, may be incomplete):\n" +
                     json.dumps(history, ensure_ascii=False))
             else:
-                semantic_history = self._semantic_history_context(query)
-                if semantic_history:
-                    blocks.append(semantic_history)
+                vector_history = self._vector_history_context(query)
+                if vector_history:
+                    blocks.append(vector_history)
+                else:
+                    semantic_history = self._semantic_history_context(query)
+                    if semantic_history:
+                        blocks.append(semantic_history)
         except Exception:
             pass
         if nexus_memory is not None:
