@@ -104,6 +104,8 @@ The AI can also use the wider NEXUS tool collection directly in conversation, in
 
 AllanVA is designed as a general-purpose assistant, not a fixed command menu. Its reasoning quality comes from the BYOK model selected by the user; AllanVA adds the surrounding context and execution layer.
 
+Vector memory is opt-in. Use `/memory embeddings on MODEL_ID` to enable it, `/memory embeddings backfill [COUNT]` to explicitly index up to 500 older turns, and `/memory embeddings off` to clear stored vectors. Backfill sends redacted conversation text to the selected embedding provider and may incur provider charges. Indexes are isolated by provider/model so switching models does not silently mix vectors.
+
 The agent now:
 - Includes the phone's current local date/time and timezone in each request so relative dates can be interpreted against the runtime clock.
 - Keeps a larger recent conversation window for follow-up references and multi-step tasks.
