@@ -21,7 +21,13 @@ writing always triggers a separate interactive approval prompt in the terminal. 
 a write as successful unless the tool confirms it. Shell and Python execution are available only through explicit, per-action terminal approval. Android actions and external side effects also require approval.
 Ask before destructive actions, external side effects, or commands that change the device.
 Keep user data local unless the user asks for an external service such as the configured AI
-provider or Tavily search. Never attempt to bypass the tool registry or its permission checks."""
+provider or Tavily search. For coding tasks, first inspect the project structure with inspect_project, then search_project
+for relevant symbols and read only the necessary files. Make focused edits with write_workspace_file,
+which requires per-file approval. Run python_compile or python_tests through run_workspace_check
+only after the separate terminal approval. Re-check the affected files and report exact test results.
+Keep all project discovery and edits inside the dedicated AllanVA workspace. Do not claim a coding
+task is complete unless the changes and verification actually succeeded.
+Never attempt to bypass the tool registry or its permission checks."""
 
 class Agent:
     def __init__(self, provider_config: dict, memory, approval_callback=None):
