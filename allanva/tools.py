@@ -140,8 +140,8 @@ class ToolRegistry:
             elif name in {"search_music", "search_music_playlists", "list_music_playlists", "search_chat_export", "connectivity_status"}:
                 base.append({"name": name, "risk": "read_only_local_media_search",
                              "approval": "not_required"})
-            elif name == "run_security_scan":
-                base.append({"name": name, "risk": "read_only_security_audit",
+            elif name in {"run_security_scan", "browser_status"}:
+                base.append({"name": name, "risk": "read_only_security_or_browser_status",
                              "approval": "not_required"})
             elif name in internal_gate:
                 base.append({"name": name, "risk": "user_data_change",
@@ -156,7 +156,9 @@ class ToolRegistry:
                           "install_apk", "download_apk", "download_file", "find_pdfs",
                           "pdf_to_text", "open_file", "open_pdf", "send_notification",
                           "speak_text", "speak_aloud", "listen_speech", "manage_routine",
-                          "clipboard", "manage_git", "control_device", "create_music_playlist"}:
+                          "clipboard", "manage_git", "control_device", "create_music_playlist",
+                          "browser_navigate", "browser_snapshot", "browser_click",
+                          "browser_fill", "browser_press"}:
                 base.append({"name": name, "risk": "code_device_or_external_action",
                              "approval": "required_each_time"})
             else:
@@ -227,6 +229,7 @@ class ToolRegistry:
                 "pdf_to_text", "open_file", "open_pdf", "send_notification",
                 "speak_text", "speak_aloud", "listen_speech", "manage_routine",
                 "clipboard", "manage_git", "manage_diagnostics_schedule", "control_device", "create_music_playlist", "add_music_to_playlist", "open_connectivity_settings",
+                "browser_navigate", "browser_snapshot", "browser_click", "browser_fill", "browser_press",
             }
             requires_approval = name in approval_tools
             if name == "manage_routine" and arguments.get("action") == "list":
