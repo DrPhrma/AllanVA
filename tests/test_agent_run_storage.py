@@ -1,3 +1,4 @@
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -37,6 +38,41 @@ class AgentRunStorageTests(unittest.TestCase):
         state = self.memory.load_agent_run(run_id)
         self.assertNotIn(secret, str(state["messages"]))
         self.assertIn("[REDACTED]", str(state["messages"]))
+
+    def test_private_email_and_ui_content_are_not_persisted_in_run_checkpoints(self):
+        email_args = {
+            "to": ["person@example.com"], "cc": ["copy@example.org"],
+            "subject": "Confidential subject", "body": "private email body",
+        }
+        messages = [
+            {"role": "assistant", "content": None, "tool_calls": [
+                {"id": "email-call", "type": "function", "function": {
+                    "name": "compose_email_draft",
+                    "arguments": json.dumps(email_args),
+                }},
+                {"id": "screen-call", "type": "function", "function": {
+                    "name": "inspect_screen", "arguments": "{}",
+                }},
+            ]},
+            {"role": "tool", "tool_call_id": "screen-call",
+             "content": json.dumps({"ok": True, "nodes": [{"text": "Private account number"}]})},
+        ]
+        run_id = self.memory.create_agent_run(messages)
+        self.memory.save_agent_run(
+            run_id, messages, status="tool_started",
+            current_tool={"id": "email-call", "name": "compose_email_draft",
+                          "arguments": email_args},
+        )
+        state = self.memory.load_agent_run(run_id)
+        stored = str(state)
+        for private in ("person@example.com", "copy@example.org",
+                        "Confidential subject", "private email body",
+                        "Private account number"):
+            self.assertNotIn(private, stored)
+        self.assertIn("[redacted]", stored)
+        self.assertTrue(state["current_tool"]["arguments"]["content_not_stored"]
+                        if "content_not_stored" in state["current_tool"]["arguments"]
+                        else state["current_tool"]["arguments"]["body"] == "[redacted]")
 
     def test_agent_run_context_has_size_limit(self):
         run_id = self.memory.create_agent_run([{"role": "user", "content": "ok"}])
