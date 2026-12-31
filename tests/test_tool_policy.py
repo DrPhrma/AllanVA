@@ -14,7 +14,7 @@ class ToolPermissionClassificationTests(unittest.TestCase):
             "clipboard", "manage_git", "manage_diagnostics_schedule",
             "control_device", "create_music_playlist", "add_music_to_playlist",
             "open_connectivity_settings", "browser_navigate", "browser_snapshot",
-            "browser_click", "browser_fill", "browser_press", "inspect_screen", "tap_text", "type_text", "press_key", "manage_reminders",
+            "browser_click", "browser_fill", "browser_press", "inspect_screen", "tap_text", "type_text", "press_key", "manage_app_allowlist", "manage_reminders",
         }
         with tempfile.TemporaryDirectory() as workspace:
             registry = ToolRegistry(workspace=workspace, approval_callback=lambda _: False)
