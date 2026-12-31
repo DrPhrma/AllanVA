@@ -371,3 +371,12 @@ try:
 except Exception as _chat_exports_error:
     print("Chat export search registration failed:", _chat_exports_error)
 
+
+
+# NEXUS_CONNECTIVITY_HOOK
+try:
+    from nexus import connectivity as _nexus_connectivity
+    SCHEMAS.extend(_nexus_connectivity.SCHEMAS)
+    TOOLS.update(_nexus_connectivity.TOOLS)
+except Exception:
+    pass
