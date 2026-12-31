@@ -449,6 +449,25 @@ def main():
                 except Exception as exc:
                     print(f"Rescan error: {exc}")
                 continue
+            if line.startswith("/voice session"):
+                try:
+                    from nexus.voice import run_session
+                    parts = line.split()
+                    turns = int(parts[2]) if len(parts) > 2 else 10
+                    print("Foreground voice session. Each turn opens the Android speech dialog.")
+                    print("Say 'stop listening' to end, or press Ctrl+C. No background listening.")
+                    from nexus.termux_api import speak
+                    result = run_session(
+                        max_turns=turns,
+                        ask=agent.ask,
+                        speak=speak,
+                    )
+                    print(json.dumps(result, indent=2, ensure_ascii=False))
+                except (ValueError, IndexError):
+                    print("Usage: /voice session [1-20 turns]")
+                except Exception as exc:
+                    print("Voice session error: " + str(exc))
+                continue
             if line == "/voice":
                 try:
                     from nexus.voice import listen_once
