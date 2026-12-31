@@ -12,6 +12,7 @@ import argparse
 import io
 import os
 import stat
+import sqlite3
 import tempfile
 import zipfile
 from getpass import getpass
@@ -54,6 +55,37 @@ def _safe_rel(name: str) -> PurePosixPath:
     return rel
 
 
+def _write_archive_file(archive, path: Path, rel: str) -> int:
+    """Snapshot SQLite through its backup API so committed WAL pages are included."""
+    with path.open("rb") as source_file:
+        header = source_file.read(16)
+    if header == b"SQLite format 3\\x00":
+        with tempfile.TemporaryDirectory(prefix="allanva-sqlite-backup-") as tmp:
+            snapshot = Path(tmp) / "snapshot.sqlite3"
+            source = sqlite3.connect(
+                path.resolve().as_uri() + "?mode=ro", uri=True, timeout=10
+            )
+            destination = sqlite3.connect(snapshot)
+            try:
+                source.backup(destination, pages=256, sleep=0.05)
+                check = destination.execute("PRAGMA quick_check").fetchone()
+                if not check or check[0] != "ok":
+                    raise BackupError("SQLite integrity check failed for " + rel)
+            except sqlite3.Error as exc:
+                raise BackupError("Could not create a consistent SQLite snapshot for " + rel) from exc
+            finally:
+                destination.close()
+                source.close()
+            size = snapshot.stat().st_size
+            if size > MAX_FILE:
+                raise BackupError("Backup size limit exceeded for " + rel)
+            archive.write(snapshot, rel)
+            return size
+    size = path.stat().st_size
+    archive.write(path, rel)
+    return size
+
+
 def _collect(roots):
     payload = io.BytesIO()
     total = 0
@@ -77,13 +109,15 @@ def _collect(roots):
                         continue
                     if filename.endswith(SKIP_SUFFIXES):
                         continue
+                    rel = label + "/" + path.relative_to(root).as_posix()
+                    _safe_rel(rel)
                     size = path.stat().st_size
                     if size > MAX_FILE or total + size > MAX_TOTAL:
                         raise BackupError("Backup size limit exceeded; no backup was written.")
-                    rel = label + "/" + path.relative_to(root).as_posix()
-                    _safe_rel(rel)
-                    archive.write(path, rel)
-                    total += size
+                    written_size = _write_archive_file(archive, path, rel)
+                    if written_size > MAX_FILE or total + written_size > MAX_TOTAL:
+                        raise BackupError("Backup size limit exceeded; no backup was written.")
+                    total += written_size
                     count += 1
                     if count > MAX_ENTRIES:
                         raise BackupError("Backup contains too many files.")
