@@ -298,18 +298,18 @@ def export_reminders_ics(path: str | None = None, include_sent: bool = False) ->
         ])
     lines.append("END:VCALENDAR")
     payload = ("\r\n".join(_fold_ics_line(line) for line in lines) + "\r\n").encode("utf-8")
-    fd, temporary = tempfile.mkstemp(prefix=".allanva-reminders-", dir=str(target.parent))
+    try:
+        fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except FileExistsError as exc:
+        raise ReminderError("Calendar export already exists. Choose a new filename.") from exc
     try:
         with os.fdopen(fd, "wb") as handle:
-            os.fchmod(handle.fileno(), 0o600)
             handle.write(payload)
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(temporary, target)
-        os.chmod(target, 0o600)
     except Exception:
         try:
-            os.unlink(temporary)
+            target.unlink(missing_ok=True)
         except OSError:
             pass
         raise
