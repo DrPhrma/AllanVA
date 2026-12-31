@@ -63,5 +63,26 @@ class ReminderCalendarExportTests(unittest.TestCase):
             reminders.export_reminders_ics(str(self.root / "outside.ics"))
 
 
+    def test_export_rejects_symlinked_parent_directory(self):
+        outside = self.root / "outside"
+        outside.mkdir()
+        link = self.shared / "linked"
+        link.symlink_to(outside, target_is_directory=True)
+        target = link / "calendar.ics"
+        with self.assertRaisesRegex(reminders.ReminderError, "symbolic links"):
+            reminders.export_reminders_ics(str(target))
+        self.assertFalse((outside / "calendar.ics").exists())
+
+    def test_export_does_not_overwrite_destination_created_after_validation(self):
+        target = self.shared / "raced.ics"
+        def create_race(_path):
+            target.write_text("pre-existing", encoding="utf-8")
+            return target
+        with patch.object(reminders, "_ics_target", side_effect=create_race):
+            with self.assertRaisesRegex(reminders.ReminderError, "already exists"):
+                reminders.export_reminders_ics(str(target))
+        self.assertEqual(target.read_text(encoding="utf-8"), "pre-existing")
+
+
 if __name__ == "__main__":
     unittest.main()
