@@ -69,6 +69,18 @@ A registered tool does not prove that the underlying package, companion app, And
 
 The AI can also use the wider NEXUS tool collection directly in conversation, including memory, file operations, web research, Git, diagnostics, voice, routines and device integrations. Saved routines can be listed, run, disabled or deleted. Background scheduling is deliberately limited to fixed, read-only local diagnostics and repository secret scanning, not arbitrary user-supplied scripts.
 
+## Workspace coding workflow
+
+AllanVA 0.8.0 adds bounded project discovery inside `~/allanva-workspace`:
+
+- `inspect_project` summarizes project files, languages and common build manifests without reading file contents.
+- `search_project` performs literal, case-insensitive source search and returns bounded line snippets.
+- Project discovery skips hidden folders, dependency/build caches, symbolic links and likely credential/key files.
+- AllanVA can then read relevant UTF-8 files with `read_workspace_file`, propose focused replacements with `write_workspace_file`, and verify Python projects with the approved compile/test checks.
+- Each file write requires its own exact terminal approval. Python compile and test runs require separate approval. No arbitrary command string is accepted by the fixed workspace check runner.
+
+Start by placing or cloning a project inside the dedicated workspace, then ask AllanVA to inspect it or use `/project`. Existing Git repositories outside that workspace are not automatically imported or modified.
+
 ## Permission model
 
 - AllanVA workspace reads are restricted to `~/allanva-workspace`.
