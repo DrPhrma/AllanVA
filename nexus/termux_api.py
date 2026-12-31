@@ -85,6 +85,53 @@ def speak(text: str) -> dict:
     return _run_api(["termux-tts-speak"], input_text=txt, timeout=45)
 
 
+def control_device(action: str, value: int | None = None, stream: str = "music") -> dict:
+    """Control common device settings through Termux:API with bounded inputs."""
+    act = (action or "").strip().lower()
+    streams = {"music", "ring", "notification", "alarm", "system", "call", "dtmf"}
+    if act in {"volume_up", "volume_down", "volume_set"}:
+        if stream not in streams:
+            return {"ok": False, "error": "Unsupported audio stream."}
+        current = _run_api(["termux-volume"])
+        if "error" in current:
+            return current
+        rows = current.get("data")
+        if not isinstance(rows, list):
+            return {"ok": False, "error": "Termux:API returned an unexpected volume response."}
+        row = next((item for item in rows if isinstance(item, dict) and item.get("stream") == stream), None)
+        if row is None:
+            return {"ok": False, "error": f"Audio stream '{stream}' is not available."}
+        try:
+            level, maximum = int(row["volume"]), int(row["max_volume"])
+        except (KeyError, TypeError, ValueError):
+            return {"ok": False, "error": "Termux:API volume data was incomplete."}
+        if act == "volume_up":
+            target = min(maximum, level + 1)
+        elif act == "volume_down":
+            target = max(0, level - 1)
+        else:
+            if isinstance(value, bool) or not isinstance(value, int):
+                return {"ok": False, "error": "Volume value must be an integer."}
+            target = max(0, min(maximum, value))
+        result = _run_api(["termux-volume", stream, str(target)])
+        if "error" in result:
+            return result
+        return {"ok": True, "action": act, "stream": stream, "previous": level, "volume": target, "maximum": maximum}
+    if act == "brightness_set":
+        if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= 255:
+            return {"ok": False, "error": "Brightness must be an integer from 0 to 255."}
+        result = _run_api(["termux-brightness", str(value)])
+        return result if "error" in result else {"ok": True, "action": act, "brightness": value}
+    if act in {"flashlight_on", "flashlight_off"}:
+        result = _run_api(["termux-torch", "on" if act == "flashlight_on" else "off"])
+        return result if "error" in result else {"ok": True, "action": act, "flashlight": "on" if act == "flashlight_on" else "off"}
+    return {"ok": False, "error": "Unsupported device action."}
+
+
+def _tool_control_device(a: dict) -> dict:
+    return control_device(a.get("action", ""), a.get("value"), a.get("stream", "music"))
+
+
 def _tool_battery(a: dict) -> dict:
     return battery_status()
 
@@ -118,6 +165,16 @@ def _schema(name: str, desc: str, props: dict, required: tuple = ()) -> dict:
 
 
 SCHEMAS = [
+    _schema(
+        "control_device",
+        "Adjust an Android audio stream volume, screen brightness, or flashlight through Termux:API. This changes device settings and requires user approval.",
+        {
+            "action": {"type": "string", "enum": ["volume_up", "volume_down", "volume_set", "brightness_set", "flashlight_on", "flashlight_off"]},
+            "value": {"type": "integer", "description": "Target volume for volume_set or brightness 0-255 for brightness_set."},
+            "stream": {"type": "string", "enum": ["music", "ring", "notification", "alarm", "system", "call", "dtmf"]},
+        },
+        ("action",),
+    ),
     _schema("battery_status", "Read Android battery level, health, status, and temperature via Termux:API.", {}),
     _schema(
         "clipboard",
@@ -146,6 +203,7 @@ SCHEMAS = [
 ]
 
 TOOLS = {
+    "control_device": _tool_control_device,
     "battery_status": _tool_battery,
     "clipboard": _tool_clipboard,
     "send_notification": _tool_notify,
