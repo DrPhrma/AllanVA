@@ -44,6 +44,17 @@ class ProviderRetryTests(unittest.TestCase):
         self.assertEqual(route.call_args.kwargs["provider"], "claude")
         self.assertFalse(route.call_args.kwargs["allow_fallback"])
 
+    def test_daily_token_cap_blocks_compatible_request_before_network_call(self):
+        from nexus.router import RouterError
+        client = provider()
+        with patch("nexus.config.get_active_byok_name", return_value="groq"), \
+             patch("nexus.router.assert_usage_allowed",
+                   side_effect=RouterError("Daily token limit reached for profile 'groq'")), \
+             patch("allanva.provider.httpx.post") as post:
+            with self.assertRaisesRegex(ProviderError, "Daily token limit reached"):
+                client.complete_message([{"role": "user", "content": "hi"}])
+        post.assert_not_called()
+
     def test_records_token_usage_after_successful_compatible_call(self):
         url = "https://api.example.test/v1/chat/completions"
         response = httpx.Response(
