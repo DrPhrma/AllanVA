@@ -1,7 +1,7 @@
 """Conversation, planning and permission-aware tool orchestration."""
 from __future__ import annotations
 import json
-from .provider import OpenAICompatible
+from .provider import NativeBYOK, OpenAICompatible
 from .tools import ToolRegistry
 
 try:
@@ -29,7 +29,12 @@ Device rules: control_device supports volume, brightness and flashlight. connect
 
 class Agent:
     def __init__(self, provider_config: dict, memory, approval_callback=None):
-        self.client = OpenAICompatible(provider_config)
+        provider_kind = str(provider_config.get("kind") or "openai_compat").lower()
+        self.client = (
+            NativeBYOK(provider_config)
+            if provider_kind in {"anthropic", "gemini"}
+            else OpenAICompatible(provider_config)
+        )
         self.memory = memory
         self.tools = ToolRegistry(approval_callback=approval_callback)
 
