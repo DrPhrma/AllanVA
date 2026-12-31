@@ -1,6 +1,7 @@
 """OpenAI-compatible BYOK provider client with bounded transient retries."""
 from __future__ import annotations
 
+import copy
 import time
 import httpx
 
