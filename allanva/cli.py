@@ -50,7 +50,7 @@ PROVIDER_CHOICES = [
 ]
 
 
-def discover_models(base_url: str, api_key: str) -> list[str]:
+class ProviderSetupError(RuntimeError):\n    pass\n\n\ndef discover_models(base_url: str, api_key: str) -> list[str]:
     """Ask the provider for its available model IDs without exposing its key."""
     try:
         response = httpx.get(
