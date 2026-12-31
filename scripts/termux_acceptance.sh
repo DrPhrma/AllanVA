@@ -27,7 +27,7 @@ if command -v python >/dev/null 2>&1; then
     PYTHON_VERSION="$(python -c 'import sys; print("%d.%d" % sys.version_info[:2])' 2>/dev/null || true)"
     case "$PYTHON_VERSION" in
         3.11|3.12|3.13) pass "Python $PYTHON_VERSION" ;;
-        *) fail "Python 3.11+ expected, found \${PYTHON_VERSION:-unknown}" ;;
+        *) fail "Python 3.11+ expected, found ${PYTHON_VERSION:-unknown}" ;;
     esac
 else
     fail "Python is not installed or not on PATH"
@@ -40,7 +40,7 @@ if [ "$FAIL" -eq 0 ]; then
         fail "Python compilation failed"
     fi
 
-    if [ "\${ALLANVA_SKIP_TESTS:-0}" = "1" ]; then
+    if [ "${ALLANVA_SKIP_TESTS:-0}" = "1" ]; then
         warn "Unit tests skipped by ALLANVA_SKIP_TESTS=1"
     elif python -m unittest discover -s tests -p 'test_*.py'; then
         pass "Unit test suite"
