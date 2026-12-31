@@ -27,6 +27,19 @@ def _redact_secrets(text: str) -> str:
     return clean
 
 
+def _redact_json_value(value):
+    """Redact string leaves before JSON encoding so the serialized JSON stays valid."""
+    if isinstance(value, str):
+        return _redact_secrets(value)
+    if isinstance(value, list):
+        return [_redact_json_value(item) for item in value]
+    if isinstance(value, tuple):
+        return [_redact_json_value(item) for item in value]
+    if isinstance(value, dict):
+        return {str(key): _redact_json_value(item) for key, item in value.items()}
+    return value
+
+
 def _history_terms(query: str, maximum: int = 12) -> list[str]:
     """Extract bounded literal terms for safe FTS and LIKE queries."""
     terms = []
@@ -375,11 +388,11 @@ class Memory:
             raise ValueError("Invalid agent run status.")
         if not isinstance(messages, list):
             raise ValueError("Agent run messages must be a list.")
-        serialized = _redact_secrets(json.dumps(messages, ensure_ascii=False))
+        serialized = json.dumps(_redact_json_value(messages), ensure_ascii=False)
         if len(serialized.encode("utf-8")) > 1024 * 1024:
             raise ValueError("Agent run context exceeds the 1 MiB storage limit.")
-        tool_json = _redact_secrets(json.dumps(current_tool, ensure_ascii=False)) if current_tool else ""
-        metadata_json = _redact_secrets(json.dumps(metadata or {}, ensure_ascii=False))
+        tool_json = json.dumps(_redact_json_value(current_tool), ensure_ascii=False) if current_tool else ""
+        metadata_json = json.dumps(_redact_json_value(metadata or {}), ensure_ascii=False)
         if len(tool_json) > 12000 or len(metadata_json) > 12000:
             raise ValueError("Agent run metadata is too large.")
         if create:
