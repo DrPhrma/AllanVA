@@ -25,6 +25,7 @@ import base64
 MAGIC = b"ALLANVA-BACKUP-1\n"
 MAX_FILE = 32 * 1024 * 1024
 MAX_TOTAL = 128 * 1024 * 1024
+MAX_BACKUP_BYTES = 192 * 1024 * 1024
 MAX_ENTRIES = 10000
 SKIP_SUFFIXES = (".sqlite3-wal", ".sqlite3-shm", ".tmp", ".lock")
 SKIP_DIRS = {".cache", "__pycache__", "cache", "tmp", "temp"}
@@ -163,7 +164,12 @@ def create_backup(output, roots=None, passphrase=None):
 
 
 def _decode_backup(path, passphrase):
-    data = Path(path).expanduser().read_bytes()
+    backup = Path(path).expanduser()
+    if backup.is_symlink() or not backup.is_file():
+        raise BackupError("Backup path must be a regular, non-symlink file.")
+    if backup.stat().st_size > MAX_BACKUP_BYTES:
+        raise BackupError("Encrypted backup exceeds the 192 MiB input limit.")
+    data = backup.read_bytes()
     if not data.startswith(MAGIC) or len(data) <= len(MAGIC) + 16:
         raise BackupError("This is not a supported AllanVA encrypted backup.")
     salt = data[len(MAGIC):len(MAGIC) + 16]
@@ -214,6 +220,7 @@ def restore_backup(backup_path, roots=None, passphrase=None):
 
     # Validate every destination before writing anything.
     destinations = []
+    rollback_total = 0
     for rel, content in files.items():
         parts = PurePosixPath(rel).parts
         root = Path(roots[parts[0]]).expanduser()
@@ -228,6 +235,11 @@ def restore_backup(backup_path, roots=None, passphrase=None):
             probe = probe.parent
         if target.exists() and (target.is_symlink() or not target.is_file()):
             raise BackupError("Refusing to overwrite a non-regular destination.")
+        if target.exists():
+            old_size = target.stat().st_size
+            if old_size > MAX_FILE or rollback_total + old_size > MAX_TOTAL:
+                raise BackupError("Existing destination data exceeds the safe rollback size limit.")
+            rollback_total += old_size
         destinations.append((root, target, content))
 
     old = {}
