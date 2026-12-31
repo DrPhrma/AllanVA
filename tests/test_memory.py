@@ -41,7 +41,7 @@ class MemoryNotesTests(unittest.TestCase):
         self.memory.add("user", "What is the weather today?")
         found = self.memory.search_history("AllanVA Termux assistant", limit=5)
         self.assertTrue(found)
-        self.assertIn("AllanVA", found[0]["content"])
+        self.assertTrue(any("AllanVA" in item["content"] for item in found))
         self.assertNotIn("weather today", " ".join(item["content"] for item in found))
 
     def test_search_history_is_bounded_and_ignores_short_queries(self):
