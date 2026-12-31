@@ -57,7 +57,7 @@ def detect_capabilities() -> dict:
 
     has_termux_api = any(
         cmds[k]["available"]
-        for k in ("termux-battery-status", "termux-clipboard-get", "termux-tts-speak", "termux-speech-to-text")
+        for k in ("termux-battery-status", "termux-clipboard-get", "termux-tts-speak", "termux-speech-to-text", "termux-notification", "termux-volume", "termux-brightness", "termux-torch")
     )
     has_bridge = bridges["adb"]["available"] or bridges["rish_shizuku"]["available"]
 
@@ -74,7 +74,7 @@ def detect_capabilities() -> dict:
     if not linked_storage:
         hints.append("Run termux-setup-storage and grant storage permission to access /sdcard folders.")
     if not has_termux_api:
-        hints.append("Install Termux:API app and 'pkg install termux-api' for battery, clipboard, TTS, STT, and notifications.")
+        hints.append("Install Termux:API app and 'pkg install termux-api' for battery, clipboard, TTS, speech input, notifications, volume, brightness, and flashlight controls.")
     if not shizuku_script:
         hints.append("For advanced Android controls, install Shizuku, start its service using Wireless debugging or a supported root method, then enable its terminal-app integration and make the rish command available in Termux. Pairing and starting the service are separate steps.")
     elif not pm_status.get("permitted"):
