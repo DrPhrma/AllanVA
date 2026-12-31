@@ -121,7 +121,7 @@ def main():
                 continue
             if line == "/project":
                 try:
-                    print("\\nAllanVA > " + agent.ask(
+                    print("\nAllanVA > " + agent.ask(
                         "Inspect the current project in the dedicated AllanVA workspace. "
                         "Summarize its structure, languages, key manifests and likely entry points. "
                         "Do not modify any files."
