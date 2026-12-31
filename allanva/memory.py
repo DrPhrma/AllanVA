@@ -42,6 +42,21 @@ def _redact_json_value(value):
     return value
 
 
+def _sanitize_checkpoint_url(value: str) -> str:
+    try:
+        parsed = urllib.parse.urlsplit(value)
+        host = parsed.hostname or ""
+        if ":" in host and not host.startswith("["):
+            host = "[" + host + "]"
+        port = parsed.port
+        netloc = host + ((":" + str(port)) if port else "")
+        return urllib.parse.urlunsplit(
+            (parsed.scheme, netloc, parsed.path, "", "")
+        )
+    except ValueError:
+        return "[redacted-url]"
+
+
 def _sanitize_tool_arguments(name: str, arguments) -> dict:
     """Remove private text and URL credentials from resumable tool arguments."""
     safe = copy.deepcopy(arguments) if isinstance(arguments, dict) else {}
@@ -63,13 +78,7 @@ def _sanitize_tool_arguments(name: str, arguments) -> dict:
     if name in {"download_file", "browser_navigate"}:
         url = safe.get("url")
         if isinstance(url, str):
-            parsed = urllib.parse.urlsplit(url)
-            netloc = parsed.hostname or ""
-            if parsed.port:
-                netloc += ":" + str(parsed.port)
-            safe["url"] = urllib.parse.urlunsplit(
-                (parsed.scheme, netloc, parsed.path, "", "")
-            )
+            safe["url"] = _sanitize_checkpoint_url(url)
     return safe
 
 
@@ -113,13 +122,7 @@ def _sanitize_agent_run_messages(messages):
                     def clean_url(value):
                         if not isinstance(value, str):
                             return value
-                        parsed = urllib.parse.urlsplit(value)
-                        netloc = parsed.hostname or ""
-                        if parsed.port:
-                            netloc += ":" + str(parsed.port)
-                        return urllib.parse.urlunsplit(
-                            (parsed.scheme, netloc, parsed.path, "", "")
-                        )
+                        return _sanitize_checkpoint_url(value)
                     if isinstance(result.get("url"), str):
                         result["url"] = clean_url(result["url"])
                     for page in result.get("pages") or []:
