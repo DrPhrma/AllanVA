@@ -4,6 +4,7 @@ import getpass
 import ipaddress
 import json
 import re
+import shlex
 import httpx
 from urllib.parse import urlparse
 from .security import load_vault, save_vault
@@ -313,7 +314,7 @@ def main():
             if line == "/exit":
                 break
             if line == "/help":
-                print("/setup  change BYOK provider or keys\n/provider  list saved BYOK profiles\n/provider validate  check active key and model access without sending a chat prompt\n/provider switch LABEL  switch active encrypted profile\n/provider limit TOKENS  set daily token cap for active profile (0 = unlimited)\n/usage  show token usage and active daily limit\n/browser status | allow DOMAIN | remove DOMAIN  configure explicit browser domain allow-list\n/status  show runtime and registered capability status\n/doctor  run local diagnostics\n/security  scan AllanVA source and vault permissions for security issues\n/brief  show device and project briefing\n/search QUERY  search the web with Tavily\n/plan TASK  generate a task plan\n/tools  list available AI tools and permission levels\n/project  ask AllanVA to inspect the current workspace project\n/check OPERATION  run a fixed workspace check (python_version, git_status, git_diff_stat, git_log, python_compile, python_tests)\n/audit  show recent tool execution events\n/workspace  show scoped workspace\n/memory  list saved notes\n/memory embeddings status | on MODEL_ID | off  manage optional semantic memory (off by default)\n/remember TEXT  save a memory note\n/forget ID  delete a memory note\n/clear  clear local conversation history\n/exit  quit")
+                print("/setup  change BYOK provider or keys\n/provider  list saved BYOK profiles\n/provider validate  check active key and model access without sending a chat prompt\n/provider switch LABEL  switch active encrypted profile\n/provider limit TOKENS  set daily token cap for active profile (0 = unlimited)\n/usage  show token usage and active daily limit\n/remind list | add TITLE | ISO8601 | delete ID | dispatch  manage local reminders\n/browser status | allow DOMAIN | remove DOMAIN  configure explicit browser domain allow-list\n/status  show runtime and registered capability status\n/doctor  run local diagnostics\n/security  scan AllanVA source and vault permissions for security issues\n/brief  show device and project briefing\n/search QUERY  search the web with Tavily\n/plan TASK  generate a task plan\n/tools  list available AI tools and permission levels\n/project  ask AllanVA to inspect the current workspace project\n/check OPERATION  run a fixed workspace check (python_version, git_status, git_diff_stat, git_log, python_compile, python_tests)\n/audit  show recent tool execution events\n/workspace  show scoped workspace\n/memory  list saved notes\n/memory embeddings status | on MODEL_ID | off  manage optional semantic memory (off by default)\n/remember TEXT  save a memory note\n/forget ID  delete a memory note\n/clear  clear local conversation history\n/exit  quit")
                 continue
             if line == "/project":
                 try:
@@ -408,6 +409,38 @@ def main():
                         print("Active BYOK provider switched to " + target + ".")
                 except Exception as exc:
                     print(f"Provider switch failed: {exc}")
+                continue
+            if line.startswith("/remind"):
+                try:
+                    from nexus import reminders as reminder_tools
+                    if line == "/remind" or line == "/remind list":
+                        print(json.dumps(reminder_tools.list_reminders(), indent=2, ensure_ascii=False))
+                    elif line.startswith("/remind add "):
+                        payload = line[len("/remind add "):]
+                        if "|" not in payload:
+                            print('Usage: /remind add "Title" | 2027-01-02T09:00:00+05:30')
+                        else:
+                            raw_title, due_at = payload.split("|", 1)
+                            title_parts = shlex.split(raw_title.strip())
+                            title = " ".join(title_parts)
+                            created = reminder_tools.add_reminder(title, due_at.strip())
+                            created["scheduler"] = reminder_tools.schedule_reminders()
+                            created["delivery_note"] = "Best-effort Android JobScheduler polling every 15 minutes, not an exact alarm."
+                            print(json.dumps(created, indent=2, ensure_ascii=False))
+                    elif line.startswith("/remind delete "):
+                        reminder_id = int(line[len("/remind delete "):].strip())
+                        result = reminder_tools.delete_reminder(reminder_id)
+                        if result.get("ok"):
+                            result["scheduler"] = (reminder_tools.schedule_reminders()
+                                if reminder_tools.list_reminders(1)["count"]
+                                else reminder_tools.cancel_reminder_schedule())
+                        print(json.dumps(result, indent=2, ensure_ascii=False))
+                    elif line == "/remind dispatch":
+                        print(json.dumps(reminder_tools.dispatch_due(), indent=2, ensure_ascii=False))
+                    else:
+                        print('Usage: /remind list | add "Title" | ISO8601 | delete ID | dispatch')
+                except Exception as exc:
+                    print("Reminder error: " + str(exc))
                 continue
             if line.startswith("/browser"):
                 parts = line.split()
