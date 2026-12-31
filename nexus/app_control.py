@@ -57,13 +57,14 @@ def apk_path(package):
                 paths[0] if paths else None)
 
 def extract_label(package):
+    """Resolve a display label when possible; package ID is a safe fallback."""
     path = apk_path(package)
-    if not path:
-        return None
+    if not path or not shutil.which("aapt2"):
+        return {"name": package, "package": package}
 
     result = run(["aapt2", "dump", "badging", path], timeout=20)
     if not result or result.returncode != 0:
-        return None
+        return {"name": package, "package": package}
 
     labels = re.findall(
         r"^application-label(?:-[^:]+)?:'([^']*)'",
@@ -129,6 +130,8 @@ def list_apps(args):
             or q in normalize(a["package"])
         ]
 
+    if not apps:
+        return {"count": 0, "apps": [], "error": "No installed-app list is available. Check that Shizuku is running, rish is authorised for Termux, then refresh the app list."}
     return {"count": len(apps), "apps": apps[:100]}
 
 def resolve_app(query):
