@@ -355,7 +355,10 @@ def main():
                     limit = int(raw_limit)
                     if not 0 <= limit <= 10_000_000:
                         raise ValueError("Limit must be between 0 and 10000000 tokens.")
-                    profiles = provider_profiles(vault)
+                    profiles = {
+                        name: dict(profile)
+                        for name, profile in provider_profiles(vault).items()
+                    }
                     active = active_provider_name(vault, profiles)
                     if not active:
                         raise ValueError("No active provider profile is configured.")
