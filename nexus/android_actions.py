@@ -203,7 +203,7 @@ def _screen_nodes() -> tuple[list[dict], str | None]:
     nodes = []
     for element in root.iter():
         attrs = element.attrib
-        if not attrs:
+        if not attrs or attrs.get("visible-to-user", "true").lower() == "false":
             continue
         password = attrs.get("password", "false").lower() == "true"
         text_value = "" if password else (attrs.get("text") or "")
@@ -221,6 +221,7 @@ def _screen_nodes() -> tuple[list[dict], str | None]:
             "bounds": bounds[:80],
             "clickable": attrs.get("clickable") == "true",
             "enabled": attrs.get("enabled", "true") == "true",
+            "visible": attrs.get("visible-to-user", "true") == "true",
             "focused": attrs.get("focused") == "true",
             "password": password,
         })
@@ -299,6 +300,8 @@ def type_text(args: dict) -> dict:
     field = focused[0]
     if field["password"] or "password" in field["class"].lower():
         return {"ok": False, "error": "Typing into password fields is blocked."}
+    if not field.get("enabled", True):
+        return {"ok": False, "error": "The focused field is disabled."}
     if "edittext" not in field["class"].lower():
         return {"ok": False, "error": "The focused element is not a recognised editable text field."}
     encoded = value.replace(" ", "%s")
