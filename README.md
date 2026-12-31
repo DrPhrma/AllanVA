@@ -54,6 +54,7 @@ A registered tool does not prove that the underlying package, companion app, And
 - `/search QUERY` search the web with Tavily
 - `/plan TASK` generate a task plan
 - `/tools` list registered tools and permission levels
+- `/project` inspect the current project inside the dedicated workspace
 - `/check OPERATION` run a fixed workspace diagnostic or code check
 - `/rescan` refresh the phone file index
 - `/voice` listen, transcribe and send the transcript to AllanVA
