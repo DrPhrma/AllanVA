@@ -119,6 +119,16 @@ def main():
             if line == "/help":
                 print("/setup  change BYOK provider or keys\n/provider  list saved BYOK profiles\n/provider switch LABEL  switch active encrypted profile\n/status  show runtime and registered capability status\n/doctor  run local diagnostics\n/security  scan AllanVA source and vault permissions for security issues\n/brief  show device and project briefing\n/search QUERY  search the web with Tavily\n/plan TASK  generate a task plan\n/tools  list available AI tools and permission levels\n/project  ask AllanVA to inspect the current workspace project\n/check OPERATION  run a fixed workspace check (python_version, git_status, git_diff_stat, git_log, python_compile, python_tests)\n/audit  show recent tool execution events\n/workspace  show scoped workspace\n/memory  list saved notes\n/remember TEXT  save a memory note\n/forget ID  delete a memory note\n/clear  clear local conversation history\n/exit  quit")
                 continue
+            if line == "/project":
+                try:
+                    print("\\nAllanVA > " + agent.ask(
+                        "Inspect the current project in the dedicated AllanVA workspace. "
+                        "Summarize its structure, languages, key manifests and likely entry points. "
+                        "Do not modify any files."
+                    ))
+                except Exception as exc:
+                    print(f"Project inspection error: {exc}")
+                continue
             if line == "/tools":
                 if agent.tools._nexus_load_error:
                     print("NEXUS tools unavailable: " + agent.tools._nexus_load_error)
