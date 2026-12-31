@@ -24,7 +24,7 @@ class CapabilityRegistryTests(unittest.TestCase):
             "run_python", "launch_app", "android_action", "manage_git",
             "listen_speech", "speak_aloud", "manage_routine",
             "manage_diagnostics_schedule", "run_security_scan",
-            "inspect_project", "search_project",
+            "inspect_project", "search_project", "shizuku_setup_guide", "verify_shizuku_access",
         }
         self.assertTrue(expected.issubset(names), sorted(expected - names))
 
