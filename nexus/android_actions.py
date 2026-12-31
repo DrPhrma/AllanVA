@@ -160,7 +160,7 @@ def _rish_fixed(command: str, timeout: int = 15) -> dict:
         )
         try:
             stdout, stderr = proc.communicate(timeout=timeout)
-        except subprocess.TimeoutExpired:
+        except (subprocess.TimeoutExpired, KeyboardInterrupt) as interrupted:
             try:
                 os.killpg(proc.pid, signal.SIGTERM)
             except ProcessLookupError:
@@ -173,6 +173,8 @@ def _rish_fixed(command: str, timeout: int = 15) -> dict:
                 except ProcessLookupError:
                     pass
                 stdout, stderr = proc.communicate()
+            if isinstance(interrupted, KeyboardInterrupt):
+                raise
             return {"ok": False, "error": "Android UI command timed out.",
                     "stdout": (stdout or "")[:1000], "stderr": (stderr or "")[:1000]}
         except KeyboardInterrupt:
