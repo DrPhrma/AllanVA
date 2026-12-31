@@ -22,7 +22,7 @@ python -m allanva
 
 The setup script uses Termux's packaged `python-cryptography` instead of compiling cryptography from source. It installs core Python dependencies plus optional local tools for OCR, PDF processing, file opening, media handling and Termux:API command-line access. It does not install the Termux:API Android companion app or grant Android permissions.
 
-If you already have the repository installed, update it with `git pull origin development/termux-agent-core`, then run `pip install -e . --no-deps`.
+If you already have the repository installed, update it with `git pull origin development/termux-agent-core`, then run `pip install httpx requests beautifulsoup4 mutagen` followed by `pip install -e . --no-deps`.
 
 ## Ported NEXUS capabilities
 
