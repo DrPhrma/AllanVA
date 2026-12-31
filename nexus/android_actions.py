@@ -1,14 +1,44 @@
+import json
+import os
 import shutil
 import subprocess
 import shlex
+from pathlib import Path
 import re
 import xml.etree.ElementTree as ET
 
-ALLOWED_PACKAGES = {
+DEFAULT_ALLOWED_PACKAGES = {
     "com.android.settings",
     "com.android.chrome",
     "com.termux",
 }
+ALLOWLIST_FILE = Path.home() / ".nexus" / "android_allowed_packages.json"
+_PKG_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z0-9_]+)+$")
+
+
+def _load_allowed_packages():
+    try:
+        data = json.loads(ALLOWLIST_FILE.read_text(encoding="utf-8"))
+        if isinstance(data, list):
+            return {item for item in data if isinstance(item, str) and _PKG_RE.fullmatch(item)}
+    except (OSError, ValueError, TypeError):
+        pass
+    return set(DEFAULT_ALLOWED_PACKAGES)
+
+
+def _persist_allowed_packages():
+    ALLOWLIST_FILE.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    os.chmod(ALLOWLIST_FILE.parent, 0o700)
+    if ALLOWLIST_FILE.is_symlink():
+        raise OSError("Refusing to write through a symlinked Android allow-list file.")
+    temp = ALLOWLIST_FILE.with_suffix(".tmp")
+    temp.write_text(json.dumps(sorted(ALLOWED_PACKAGES), indent=2) + "\\n", encoding="utf-8")
+    os.chmod(temp, 0o600)
+    temp.replace(ALLOWLIST_FILE)
+    os.chmod(ALLOWLIST_FILE, 0o600)
+
+
+ALLOWED_PACKAGES = _load_allowed_packages()
 
 def android_action(
     action: str = "status",
@@ -365,11 +395,22 @@ def manage_app_allowlist(action: str = "list", package: str | None = None) -> di
 
     if act == "add":
         ALLOWED_PACKAGES.add(pkg)
+        try:
+            _persist_allowed_packages()
+        except OSError as exc:
+            ALLOWED_PACKAGES.discard(pkg)
+            return {"ok": False, "error": "Could not persist app allow-list: " + type(exc).__name__}
         return {"ok": True, "action": "add", "package": pkg, "allowed_packages": sorted(ALLOWED_PACKAGES)}
 
     if act == "remove":
         existed = pkg in ALLOWED_PACKAGES
         ALLOWED_PACKAGES.discard(pkg)
+        try:
+            _persist_allowed_packages()
+        except OSError as exc:
+            if existed:
+                ALLOWED_PACKAGES.add(pkg)
+            return {"ok": False, "error": "Could not persist app allow-list: " + type(exc).__name__}
         return {
             "ok": True,
             "action": "remove",
