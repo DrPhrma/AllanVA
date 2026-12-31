@@ -64,7 +64,7 @@ def _xml_text(root, names=None):
         if _local_name(element.tag) == "t" and element.text:
             pieces.append(element.text)
         elif selected and _local_name(element.tag) in selected:
-            pieces.append("\\n")
+            pieces.append("\n")
     return "".join(pieces)
 
 
@@ -80,8 +80,8 @@ def _office_text(path, ext):
         elif ext == ".pptx":
             slides = sorted(
                 (name for name in names
-                 if re.fullmatch(r"ppt/slides/slide\\d+\\.xml", name)),
-                key=lambda name: int(re.search(r"slide(\\d+)", name).group(1))
+                 if re.fullmatch(r"ppt/slides/slide\d+\.xml", name)),
+                key=lambda name: int(re.search(r"slide(\d+)", name).group(1))
             )
             if not slides:
                 raise ValueError("PPTX contains no readable slides.")
@@ -99,8 +99,8 @@ def _office_text(path, ext):
                         ))
             sheets = sorted(
                 (name for name in names
-                 if re.fullmatch(r"xl/worksheets/sheet\\d+\\.xml", name)),
-                key=lambda name: int(re.search(r"sheet(\\d+)", name).group(1))
+                 if re.fullmatch(r"xl/worksheets/sheet\d+\.xml", name)),
+                key=lambda name: int(re.search(r"sheet(\d+)", name).group(1))
             )
             if not sheets:
                 raise ValueError("XLSX contains no readable worksheets.")
@@ -135,7 +135,7 @@ def _office_text(path, ext):
             pieces.append(_xml_text(root, {"p", "h", "table-cell"}))
         else:
             raise ValueError("Unsupported office archive format.")
-    return "\\n".join(pieces)[:MAX_CHARS]
+    return "\n".join(pieces)[:MAX_CHARS]
 
 
 def extract(path, ext, use_ocr=False):
