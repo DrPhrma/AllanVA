@@ -66,7 +66,7 @@ class ToolRegistry:
                     "additionalProperties": False}}
             }, ["files"]),
             self._tool("run_workspace_check",
-                       "Run one fixed diagnostic or coding check inside the dedicated workspace. No arbitrary commands or arguments are accepted. Python compile and test operations require user approval.",
+                       "Run one fixed diagnostic or coding check inside the dedicated workspace. No arbitrary commands or arguments are accepted. Python compile/tests and Gradle wrapper operations require user approval.",
                        {"operation": {"type": "string", "enum": [
                            "python_version", "git_status", "git_diff_stat",
                            "git_log", "python_compile", "python_tests", "gradle_tasks",
@@ -488,13 +488,6 @@ class ToolRegistry:
         }
         if operation not in commands and operation not in gradle_args:
             raise ToolError("That workspace check is not allow-listed.")
-        if operation in {"python_compile", "python_tests"} or operation in gradle_args:
-            if self.approval_callback is None:
-                raise ToolError("Code execution is disabled because no interactive approval handler is configured.")
-            if not self.approval_callback(f"Run approved workspace operation: {operation}"):
-                return {"approved": False, "operation": operation,
-                        "message": "User declined. Nothing was executed."}
-
         if operation in gradle_args:
             wrapper = self._safe_path("gradlew")
             if not wrapper.exists() or not wrapper.is_file() or wrapper.is_symlink():
@@ -505,6 +498,13 @@ class ToolRegistry:
             command = [shell, str(wrapper), *gradle_args[operation]]
         else:
             command = list(commands[operation])
+
+        if operation in {"python_compile", "python_tests"} or operation in gradle_args:
+            if self.approval_callback is None:
+                raise ToolError("Code execution is disabled because no interactive approval handler is configured.")
+            if not self.approval_callback(f"Run approved workspace operation: {operation}"):
+                return {"approved": False, "operation": operation,
+                        "message": "User declined. Nothing was executed."}
         if command[0] == "git":
             git = shutil.which("git")
             if not git:
