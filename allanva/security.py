@@ -18,10 +18,10 @@ def load_vault(session: dict | None = None) -> dict:
     APP_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
     os.chmod(APP_DIR, 0o700)
     if not VAULT.exists():
-        print("AllanVA needs a local vault passphrase. It encrypts your API keys on this device.")
+        print("Create a password to protect your saved AI API key on this phone.")
         while True:
-            p1 = getpass("Create vault passphrase (not your AI API key): ")
-            p2 = getpass("Repeat passphrase: ")
+            p1 = getpass("Create a protection password (12+ characters): ")
+            p2 = getpass("Repeat password: ")
             if len(p1) < 12:
                 print("Use at least 12 characters.")
             elif p1 != p2:
@@ -38,7 +38,7 @@ def load_vault(session: dict | None = None) -> dict:
         return {}
     if not SALT_FILE.exists():
         raise RuntimeError("Vault salt is missing. Refusing to overwrite or reset encrypted credentials.")
-    password = getpass("Vault passphrase: ")
+    password = getpass("Password for your saved AI key: ")
     if session is not None:
         session["passphrase"] = password
     try:
