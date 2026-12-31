@@ -191,7 +191,10 @@ def _validate_document(path: Path, extension: str) -> None:
         else:
             encoding = "utf-8"
         decoder = codecs.getincrementaldecoder(encoding)(errors="strict")
-        decoder.decode(prefix)
+        try:
+            decoder.decode(prefix)
+        except UnicodeDecodeError as exc:
+            raise DownloadError("Downloaded text document is not valid UTF-8/UTF-16 text.") from exc
         for chunk in iter(lambda: handle.read(CHUNK), b""):
             try:
                 decoder.decode(chunk)
@@ -208,7 +211,10 @@ def _commit_part(part: Path, target: Path, overwrite: bool) -> None:
         os.replace(part, target)
         return
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
-    fd = os.open(target, flags, 0o600)
+    try:
+        fd = os.open(target, flags, 0o600)
+    except FileExistsError as exc:
+        raise DownloadError("Destination already exists. Set overwrite=true to replace it.") from exc
     try:
         with os.fdopen(fd, "wb") as output, part.open("rb") as source:
             shutil.copyfileobj(source, output, CHUNK)
