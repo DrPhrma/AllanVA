@@ -11,7 +11,7 @@ import re
 import shutil
 import sqlite3
 import subprocess
-import time
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -210,10 +210,10 @@ def dispatch_due(now: datetime | None = None, notifier=None) -> dict:
 
 
 def _ics_escape(value: str) -> str:
-    return (str(value).replace("\\\\", "\\\\\\\\")
-            .replace(";", "\\\\;").replace(",", "\\\\,")
-            .replace("\\r\\n", "\\\\n").replace("\\n", "\\\\n")
-            .replace("\\r", ""))
+    return (str(value).replace("\\", "\\\\")
+            .replace(";", "\\;").replace(",", "\\,")
+            .replace("\r\n", "\\n").replace("\n", "\\n")
+            .replace("\r", ""))
 
 
 def _fold_ics_line(line: str) -> str:
@@ -232,7 +232,7 @@ def _fold_ics_line(line: str) -> str:
         if raw:
             raw = b" " + raw
         first = False
-    return "\\r\\n".join(chunks)
+    return "\r\n".join(chunks)
 
 
 def _ics_target(path: str | None) -> Path:
@@ -297,7 +297,7 @@ def export_reminders_ics(path: str | None = None, include_sent: bool = False) ->
             "END:VEVENT",
         ])
     lines.append("END:VCALENDAR")
-    payload = ("\\r\\n".join(_fold_ics_line(line) for line in lines) + "\\r\\n").encode("utf-8")
+    payload = ("\r\n".join(_fold_ics_line(line) for line in lines) + "\r\n").encode("utf-8")
     fd, temporary = tempfile.mkstemp(prefix=".allanva-reminders-", dir=str(target.parent))
     try:
         with os.fdopen(fd, "wb") as handle:
