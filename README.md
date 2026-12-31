@@ -207,6 +207,12 @@ Browser automation is an optional integration, not a bundled browser. It require
 - Navigation, page reading, clicking, text-field filling and limited keypresses require approval each time. Only allow-listed hostnames and their public-address-validated resources are permitted. Password and file inputs are blocked.
 - A local CDP endpoint must already be configured by the device/browser. Browser connection and action support still require real-device acceptance.
 
+## Resumable agent runs
+
+AllanVA now checkpoints multi-step agent runs locally. Use `/runs` to inspect saved runs and `/resume RUN_ID` to continue a paused or interrupted run. Context is stored in the local SQLite database with credential redaction and a 1 MiB per-run limit.
+
+If interruption occurs after a tool is marked as started, AllanVA will **not repeat that action**. It inserts an explicit unknown-outcome result, marks later queued tool calls as not executed, and tells the model to ask you to verify before proposing another action. Each resumed tool action still passes through its normal approval gate.
+
 ## Local reminders
 
 AllanVA supports local reminders stored in `~/.nexus/reminders.sqlite3`. Add one with a timezone-aware ISO-8601 timestamp:
