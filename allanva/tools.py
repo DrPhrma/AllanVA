@@ -154,7 +154,7 @@ class ToolRegistry:
                              "approval": "required_for_save_run_disable_delete"})
             elif name == "manage_reminders":
                 base.append({"name": name, "risk": "local_reminder_control",
-                             "approval": "required_for_add_delete"})
+                             "approval": "required_for_add_delete_export"})
             elif name in {"run_shell", "run_python", "launch_app", "android_action",
                           "install_apk", "download_apk", "download_file", "find_pdfs",
                           "pdf_to_text", "open_file", "open_pdf", "send_notification",
