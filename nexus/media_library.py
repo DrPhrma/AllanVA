@@ -158,11 +158,11 @@ def create_music_playlist(args: dict) -> dict:
         return stop
     try:
         os.makedirs(playlist_dir, exist_ok=True)
-        with open(target, "x", encoding="utf-8", newline="\\n") as handle:
-            handle.write("#EXTM3U\\n")
+        with open(target, "x", encoding="utf-8", newline="\n") as handle:
+            handle.write("#EXTM3U\n")
             for track in matches:
                 label = (track["artist"] + " - " if track["artist"] else "") + track["title"]
-                handle.write(f"#EXTINF:-1,{label}\\n{track['path']}\\n")
+                handle.write(f"#EXTINF:-1,{label}\n{track['path']}\n")
     except FileExistsError:
         return {"ok": False, "error": "A playlist with that name already exists. Nothing was overwritten."}
     except OSError as exc:
