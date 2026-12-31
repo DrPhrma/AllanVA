@@ -396,3 +396,11 @@ try:
     TOOLS.update(_nexus_reminders.TOOLS)
 except Exception as _reminders_error:
     print("Local reminders registration failed:", _reminders_error)
+
+# ALLANVA_SAFE_RESUMABLE_DOCUMENT_DOWNLOADS
+try:
+    from nexus import downloads as _nexus_downloads
+    SCHEMAS.extend(_nexus_downloads.SCHEMAS)
+    TOOLS.update(_nexus_downloads.TOOLS)
+except Exception as _downloads_error:
+    print("Document download registration failed:", _downloads_error)
