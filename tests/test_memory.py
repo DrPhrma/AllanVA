@@ -4,6 +4,7 @@ from pathlib import Path
 from unittest.mock import patch
 from allanva import memory as memory_module
 
+
 class MemoryNotesTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -51,6 +52,40 @@ class MemoryNotesTests(unittest.TestCase):
         found = self.memory.search_history("AllanVA milestone", limit=100)
         self.assertLessEqual(len(found), 12)
 
+    def test_full_text_search_ranks_multi_term_matches_first(self):
+        self.memory.add("user", "PageForge OCR batch processing needs reliable cancellation.")
+        self.memory.add("assistant", "PageForge user interface uses an orange tablet layout.")
+        self.memory.add("user", "Unrelated notes about football training and school.")
+        self.memory.add("user", "This is the newest message and must not be retrieved.")
+        found = self.memory.search_history("PageForge OCR batch", limit=5)
+        self.assertGreaterEqual(len(found), 2)
+        self.assertIn("OCR batch processing", found[0]["content"])
+        self.assertNotIn("newest message", " ".join(item["content"] for item in found))
+
+    def test_full_text_index_tracks_new_messages_and_clear(self):
+        self.memory.add("user", "Remember the special AllanVA workspace milestone.")
+        self.memory.add("user", "A newer unrelated message.")
+        self.assertTrue(self.memory.search_history("AllanVA workspace"))
+        self.memory.clear()
+        self.memory.add("user", "A new conversation after clearing.")
+        self.memory.add("user", "Current turn.")
+        self.assertEqual(self.memory.search_history("AllanVA workspace"), [])
+
+    def test_search_query_syntax_is_treated_as_literal_text(self):
+        self.memory.add("user", "The project uses a safe local memory index.")
+        self.memory.add("user", "Current question.")
+        found = self.memory.search_history('memory " OR * :', limit=5)
+        self.assertTrue(found)
+        self.assertIn("safe local memory index", found[0]["content"])
+
+    def test_like_fallback_remains_available(self):
+        self.memory.add("user", "The fallback search finds this AllanVA record.")
+        self.memory.add("user", "Current turn.")
+        self.memory._fts_available = False
+        found = self.memory.search_history("AllanVA fallback")
+        self.assertTrue(found)
+        self.assertIn("fallback search", found[0]["content"])
+
     def test_notes_reject_secrets(self):
         with self.assertRaisesRegex(ValueError, "cannot contain"):
             self.memory.add_note("api_key=gsk_" + "A" * 28)
@@ -61,6 +96,16 @@ class MemoryNotesTests(unittest.TestCase):
         stored = self.memory.recent(1)[0]["content"]
         self.assertNotIn(secret, stored)
         self.assertIn("[REDACTED]", stored)
+
+    def test_tool_audit_redacts_secrets(self):
+        secret = "gsk_" + "C" * 28
+        self.memory.record_tool_event("example", "error", {"message": secret})
+        stored = self.memory.db.execute(
+            "SELECT details FROM tool_audit ORDER BY id DESC LIMIT 1"
+        ).fetchone()[0]
+        self.assertNotIn(secret, stored)
+        self.assertIn("[REDACTED]", stored)
+
 
 if __name__ == "__main__":
     unittest.main()
