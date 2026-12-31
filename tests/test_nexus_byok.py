@@ -132,6 +132,38 @@ class NexusByokTests(unittest.TestCase):
                 "model": "model", "api_key": "test", "daily_token_limit": -1,
             })
 
+    def test_gemini_native_adapter_keeps_key_out_of_url(self):
+        config.configure_byok({
+            "label": "Gemini", "base_url": "https://generativelanguage.googleapis.com/v1beta",
+            "model": "gemini-test", "api_key": "secret-gemini-key", "kind": "gemini",
+        })
+        response = {"candidates": [{"content": {"parts": [{"text": "ok"}]}}]}
+        with patch("nexus.router._post_json", return_value=response) as post:
+            message, usage = router._call_gemini(
+                router.provider_configs()["byok"],
+                [{"role": "user", "content": "hello"}],
+                "gemini-test", None, 0.2,
+            )
+        self.assertEqual(message["content"], "ok")
+        self.assertNotIn("secret-gemini-key", post.call_args.args[0])
+        self.assertEqual(post.call_args.args[2]["x-goog-api-key"], "secret-gemini-key")
+
+    def test_anthropic_native_adapter_uses_native_auth_header(self):
+        config.configure_byok({
+            "label": "Claude", "base_url": "https://api.anthropic.com/v1",
+            "model": "claude-test", "api_key": "secret-claude-key", "kind": "anthropic",
+        })
+        response = {"content": [{"type": "text", "text": "hello"}]}
+        with patch("nexus.router._post_json", return_value=response) as post:
+            message, usage = router._call_anthropic(
+                router.provider_configs()["byok"],
+                [{"role": "user", "content": "hello"}],
+                "claude-test", None, 0.2,
+            )
+        self.assertEqual(message["content"], "hello")
+        self.assertEqual(post.call_args.args[2]["x-api-key"], "secret-claude-key")
+        self.assertEqual(post.call_args.args[0], "https://api.anthropic.com/v1/messages")
+
     def test_tool_registry_loads_nexus_capabilities(self):
         registry = ToolRegistry(approval_callback=lambda _: False)
         names = {item["function"]["name"] for item in registry.definitions}
