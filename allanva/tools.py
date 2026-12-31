@@ -109,6 +109,9 @@ class ToolRegistry:
             if name in {"inspect_project", "search_project"}:
                 base.append({"name": name, "risk": "read_only_workspace_code",
                              "approval": "not_required"})
+            elif name == "search_music":
+                base.append({"name": name, "risk": "read_only_local_media_search",
+                             "approval": "not_required"})
             elif name == "run_security_scan":
                 base.append({"name": name, "risk": "read_only_security_audit",
                              "approval": "not_required"})
@@ -125,7 +128,7 @@ class ToolRegistry:
                           "install_apk", "download_apk", "download_file", "find_pdfs",
                           "pdf_to_text", "open_file", "open_pdf", "send_notification",
                           "speak_text", "speak_aloud", "listen_speech", "manage_routine",
-                          "clipboard", "manage_git", "control_device"}:
+                          "clipboard", "manage_git", "control_device", "create_music_playlist"}:
                 base.append({"name": name, "risk": "code_device_or_external_action",
                              "approval": "required_each_time"})
             else:
@@ -195,7 +198,7 @@ class ToolRegistry:
                 "install_apk", "download_apk", "download_file", "find_pdfs",
                 "pdf_to_text", "open_file", "open_pdf", "send_notification",
                 "speak_text", "speak_aloud", "listen_speech", "manage_routine",
-                "clipboard", "manage_git", "manage_diagnostics_schedule", "control_device",
+                "clipboard", "manage_git", "manage_diagnostics_schedule", "control_device", "create_music_playlist",
             }
             requires_approval = name in approval_tools
             if name == "manage_routine" and arguments.get("action") == "list":
