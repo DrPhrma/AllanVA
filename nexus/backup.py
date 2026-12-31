@@ -47,7 +47,7 @@ def _derive(password: str, salt: bytes) -> bytes:
 
 def _safe_rel(name: str) -> PurePosixPath:
     rel = PurePosixPath(name)
-    if rel.is_absolute() or len(rel.parts) < 2 or "\\\\" in name or "\\0" in name or any(p in ("", ".", "..") for p in rel.parts):
+    if rel.is_absolute() or len(rel.parts) < 2 or chr(92) in name or chr(0) in name or any(p in ("", ".", "..") for p in rel.parts):
         raise BackupError("Backup contains an unsafe path.")
     if rel.parts[0] not in ("allanva", "nexus"):
         raise BackupError("Backup contains a path outside the allowed data folders.")
@@ -94,13 +94,21 @@ def _collect(roots):
 
 def create_backup(output, roots=None, passphrase=None):
     roots = roots or _roots()
-    if passphrase is None:\n        password = getpass("New backup password (12+ characters): ")\n        confirm = getpass("Repeat backup password: ")\n        if password != confirm:\n            raise BackupError("Backup passwords did not match. No backup was written.")\n    else:\n        password = passphrase
+    if passphrase is None:
+        password = getpass("New backup password (12+ characters): ")
+        confirm = getpass("Repeat backup password: ")
+        if password != confirm:
+            raise BackupError("Backup passwords did not match. No backup was written.")
+    else:
+        password = passphrase
     salt = os.urandom(16)
     plain, count, total = _collect(roots)
     token = Fernet(_derive(password, salt)).encrypt(plain)
     data = MAGIC + salt + token
     target = Path(output).expanduser()
     target.parent.mkdir(parents=True, exist_ok=True)
+    if target.exists() or target.is_symlink():
+        raise BackupError("Refusing to overwrite an existing backup file.")
     fd, temporary = tempfile.mkstemp(prefix=".allanva-backup-", dir=str(target.parent))
     try:
         with os.fdopen(fd, "wb") as handle:
