@@ -64,5 +64,32 @@ class BackupTests(unittest.TestCase):
             _read_archive(data.getvalue())
 
 
+    def test_sqlite_backup_snapshot_includes_committed_wal_data(self):
+        import sqlite3
+        from nexus.backup import _decode_backup
+        db_path = self.roots["nexus"] / "live.sqlite3"
+        connection = sqlite3.connect(db_path)
+        try:
+            connection.execute("PRAGMA journal_mode=WAL")
+            connection.execute("CREATE TABLE records (value TEXT)")
+            connection.execute("INSERT INTO records VALUES ('committed-in-wal')")
+            connection.commit()
+            self.assertTrue(Path(str(db_path) + "-wal").exists())
+            create_backup(self.backup, self.roots, "a-long-test-password")
+            plain = _decode_backup(self.backup, "a-long-test-password")
+            files, _ = _read_archive(plain)
+            with tempfile.NamedTemporaryFile(suffix=".sqlite3") as snapshot:
+                snapshot.write(files["nexus/live.sqlite3"])
+                snapshot.flush()
+                copy = sqlite3.connect(snapshot.name)
+                try:
+                    value = copy.execute("SELECT value FROM records").fetchone()[0]
+                finally:
+                    copy.close()
+            self.assertEqual(value, "committed-in-wal")
+        finally:
+            connection.close()
+
+
 if __name__ == "__main__":
     unittest.main()
