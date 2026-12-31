@@ -143,23 +143,39 @@ def _allowed(url):
     if rp is None:
         rp = robotparser.RobotFileParser()
         try:
-            r = requests.get(base + "/robots.txt",
-                             headers=research.HEADERS, timeout=8)
-            rp.parse(r.text.splitlines() if r.status_code == 200 else [])
+            # Use the same public-address and per-redirect validation as file downloads.
+            from nexus import webfiles
+            response, _ = webfiles._get(base + "/robots.txt", method="GET",
+                                        accept="text/plain,*/*;q=0.5")
+            try:
+                if response.status_code == 200:
+                    rp.parse(response.text.splitlines())
+                elif response.status_code == 404:
+                    rp.parse([])
+                else:
+                    rp.parse(["User-agent: *", "Disallow: /"])
+            finally:
+                response.close()
         except Exception:
-            rp.parse([])
+            # Fail closed when the robots policy cannot be checked.
+            rp.parse(["User-agent: *", "Disallow: /"])
         _robots[base] = rp
     return rp.can_fetch(research.UA, url)
 
 
 def _fetch(url):
     host = urlparse(url).netloc
-    w = 1.0 - (time.time() - _dom.get(host, 0))
-    if w > 0:
-        time.sleep(w)
+    wait = 1.0 - (time.time() - _dom.get(host, 0))
+    if wait > 0:
+        time.sleep(wait)
     _dom[host] = time.time()
-    return requests.get(url, headers=research.HEADERS, timeout=(8, 20),
-                        stream=True, allow_redirects=True)
+    # webfiles._get validates every DNS result and every redirect target.
+    from nexus import webfiles
+    response, _ = webfiles._get(
+        url, method="GET",
+        accept="application/pdf,text/html,application/xhtml+xml;q=0.9,*/*;q=0.5",
+    )
+    return response
 
 
 def _filename(r):
