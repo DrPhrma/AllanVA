@@ -1,13 +1,13 @@
 import subprocess
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from nexus import shell
 
 
 class ShellCancellationTests(unittest.TestCase):
     def test_timeout_terminates_process_group(self):
-        proc = unittest.mock.Mock()
+        proc = Mock()
         proc.pid = 1234
         proc.communicate.side_effect = [
             subprocess.TimeoutExpired(["bash", "-c", "sleep 30"], 5),
@@ -47,7 +47,7 @@ class ShellCancellationTests(unittest.TestCase):
              }):
             result = shell.run_shell("echo test")
         self.assertTrue(result["cancelled"])
-        self.assertFalse(result["success"] if "success" in result else False)
+        self.assertNotIn("success", result)
         self.assertEqual(result["returncode"], 130)
 
 
