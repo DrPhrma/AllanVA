@@ -273,6 +273,16 @@ The approval-gated `compose_email_draft` tool can open the installed Android mai
 
 AllanVA's encrypted vault and conversation history remain under `~/.allanva`. NEXUS compatibility indexes, logs, memory and session data remain under `~/.nexus`. No old NEXUS plaintext API key is imported. These local data directories are ignored by Git.
 
+## Termux device acceptance preflight
+
+After installing AllanVA in Termux, run:
+
+```bash
+bash scripts/termux_acceptance.sh
+```
+
+The preflight compiles the local modules, runs the unit suite, checks optional Termux/Android command availability, verifies shared-storage write access with a temporary file that is removed, and probes only loopback browser/Ollama endpoints. It does not send provider requests, record audio, capture the screen, or create reminders. Shizuku's `rish -c id` check may prompt for authorization. A clean preflight is not a substitute for testing OCR, voice, browser UI, notifications, backups and real provider calls on the device.
+
 ## Development status
 
 The Termux branch is the active development target. NEXUS source modules are integrated into AllanVA's runtime and BYOK flow. CI checks syntax and unit tests as code changes land. Full end-to-end testing across the user's Android device and optional integrations is intentionally reserved for the final Termux acceptance pass. Android companion/default-assistant integration and an APK are out of scope until the Termux runtime is complete.
