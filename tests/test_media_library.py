@@ -126,20 +126,23 @@ class MediaLibraryTests(unittest.TestCase):
         parsed = media_library._read_playlist(created["playlist"], os.path.realpath(self.temp.name))
         self.assertEqual(parsed["count"], 2)
 
-    @patch("nexus.media_library.fo._gate", return_value={"cancelled": True})
+    @patch("nexus.media_library.fo._gate")
     def test_declined_append_leaves_playlist_unchanged(self, gate):
+        gate.side_effect = [None, {"cancelled": True}]
         created = media_library.create_music_playlist({
             "query": "Sample Track", "field": "title", "name": "Decline Mix"
         })
         second = os.path.join(self.music, "Second Track.mp3")
         with open(second, "wb") as handle:
             handle.write(b"audio")
-        before = open(created["playlist"], encoding="utf-8").read()
+        with open(created["playlist"], encoding="utf-8") as handle:
+            before = handle.read()
         result = media_library.add_music_to_playlist({
             "name": "Decline Mix", "query": "Second Track", "field": "title"
         })
         self.assertTrue(result["cancelled"])
-        self.assertEqual(open(created["playlist"], encoding="utf-8").read(), before)
+        with open(created["playlist"], encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), before)
 
     def test_playlist_append_requires_registry_approval(self):
         seen = []
