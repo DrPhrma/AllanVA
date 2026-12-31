@@ -10,6 +10,7 @@ class PersistentVectorMemoryTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         root = Path(self.temp.name)
+        self.base = root
         self.patcher = patch.multiple(memory_module, APP_DIR=root, DB=root / "memory.sqlite3")
         self.patcher.start()
         self.memory = memory_module.Memory()
