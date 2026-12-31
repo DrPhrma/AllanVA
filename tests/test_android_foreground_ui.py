@@ -84,6 +84,20 @@ class AndroidForegroundUITests(unittest.TestCase):
         self.assertNotIn(value, str(result))
         self.assertEqual(run.call_args.args[0], "input text 'hello;%srm%s-rf%s/'")
 
+    def test_shizuku_command_terminates_process_group_on_ctrl_c(self):
+        from unittest.mock import Mock
+        import signal
+        import subprocess
+        process = Mock()
+        process.pid = 4321
+        process.communicate.side_effect = [KeyboardInterrupt(), ("", "")]
+        with patch("nexus.android_actions.shutil.which", return_value="rish"), patch(
+            "nexus.android_actions.subprocess.Popen", return_value=process
+        ), patch("nexus.android_actions.os.killpg") as killpg:
+            with self.assertRaises(KeyboardInterrupt):
+                android_actions._rish_fixed("uiautomator dump /data/local/tmp/test.xml")
+        killpg.assert_called_once_with(4321, signal.SIGTERM)
+
     def test_unsupported_key_is_rejected(self):
         with patch.object(android_actions, "_rish_fixed") as run:
             result = android_actions.press_key({"key": "delete_all"})
