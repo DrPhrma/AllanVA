@@ -313,7 +313,7 @@ def main():
             if line == "/exit":
                 break
             if line == "/help":
-                print("/setup  change BYOK provider or keys\n/provider  list saved BYOK profiles\n/provider validate  check active key and model access without sending a chat prompt\n/provider switch LABEL  switch active encrypted profile\n/provider limit TOKENS  set daily token cap for active profile (0 = unlimited)\n/usage  show token usage and active daily limit\n/status  show runtime and registered capability status\n/doctor  run local diagnostics\n/security  scan AllanVA source and vault permissions for security issues\n/brief  show device and project briefing\n/search QUERY  search the web with Tavily\n/plan TASK  generate a task plan\n/tools  list available AI tools and permission levels\n/project  ask AllanVA to inspect the current workspace project\n/check OPERATION  run a fixed workspace check (python_version, git_status, git_diff_stat, git_log, python_compile, python_tests)\n/audit  show recent tool execution events\n/workspace  show scoped workspace\n/memory  list saved notes\n/memory embeddings status | on MODEL_ID | off  manage optional semantic memory (off by default)\n/remember TEXT  save a memory note\n/forget ID  delete a memory note\n/clear  clear local conversation history\n/exit  quit")
+                print("/setup  change BYOK provider or keys\n/provider  list saved BYOK profiles\n/provider validate  check active key and model access without sending a chat prompt\n/provider switch LABEL  switch active encrypted profile\n/provider limit TOKENS  set daily token cap for active profile (0 = unlimited)\n/usage  show token usage and active daily limit\n/browser status | allow DOMAIN | remove DOMAIN  configure explicit browser domain allow-list\n/status  show runtime and registered capability status\n/doctor  run local diagnostics\n/security  scan AllanVA source and vault permissions for security issues\n/brief  show device and project briefing\n/search QUERY  search the web with Tavily\n/plan TASK  generate a task plan\n/tools  list available AI tools and permission levels\n/project  ask AllanVA to inspect the current workspace project\n/check OPERATION  run a fixed workspace check (python_version, git_status, git_diff_stat, git_log, python_compile, python_tests)\n/audit  show recent tool execution events\n/workspace  show scoped workspace\n/memory  list saved notes\n/memory embeddings status | on MODEL_ID | off  manage optional semantic memory (off by default)\n/remember TEXT  save a memory note\n/forget ID  delete a memory note\n/clear  clear local conversation history\n/exit  quit")
                 continue
             if line == "/project":
                 try:
@@ -408,6 +408,22 @@ def main():
                         print("Active BYOK provider switched to " + target + ".")
                 except Exception as exc:
                     print(f"Provider switch failed: {exc}")
+                continue
+            if line.startswith("/browser"):
+                parts = line.split()
+                try:
+                    from nexus import browser as browser_tools
+                    if len(parts) == 1 or (len(parts) > 1 and parts[1] == "status"):
+                        print(json.dumps(browser_tools.browser_status(), indent=2, ensure_ascii=False))
+                    elif len(parts) == 3 and parts[1] == "allow":
+                        print(json.dumps(browser_tools.update_allowlist(parts[2], True), indent=2, ensure_ascii=False))
+                        print("Only this exact HTTPS hostname is allowed. Subresources on other hosts will be blocked.")
+                    elif len(parts) == 3 and parts[1] in {"remove", "deny"}:
+                        print(json.dumps(browser_tools.update_allowlist(parts[2], False), indent=2, ensure_ascii=False))
+                    else:
+                        print("Usage: /browser status | allow DOMAIN | remove DOMAIN")
+                except Exception as exc:
+                    print("Browser setup error: " + str(exc))
                 continue
             if line == "/status":
                 try:
