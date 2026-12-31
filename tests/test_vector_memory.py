@@ -62,5 +62,41 @@ class PersistentVectorMemoryTests(unittest.TestCase):
         self.assertEqual(self.memory.embedding_settings()["indexed_messages"], 0)
 
 
+    def test_same_message_keeps_vectors_for_multiple_models(self):
+        message_id = self.memory.add("user", "Historical provider migration detail.")
+        for i in range(24):
+            self.memory.add("user", "Recent turn %d." % i)
+        self.memory.save_embedding(message_id, "provider-a", "model-a", [1, 0, 0, 0, 0, 0, 0, 0])
+        self.memory.save_embedding(message_id, "provider-a", "model-b", [0, 1, 0, 0, 0, 0, 0, 0])
+        first = self.memory.search_embeddings([1, 0, 0, 0, 0, 0, 0, 0], "provider-a", "model-a")
+        second = self.memory.search_embeddings([0, 1, 0, 0, 0, 0, 0, 0], "provider-a", "model-b")
+        self.assertEqual([row["id"] for row in first], [message_id])
+        self.assertEqual([row["id"] for row in second], [message_id])
+        self.assertEqual(self.memory.db.execute(
+            "SELECT COUNT(*) FROM message_embeddings WHERE message_id=?", (message_id,)
+        ).fetchone()[0], 2)
+
+    def test_legacy_single_vector_table_migrates_without_losing_data(self):
+        import sqlite3
+        old_db = self.base / "legacy.sqlite3"
+        connection = sqlite3.connect(old_db)
+        connection.execute("CREATE TABLE messages (id INTEGER PRIMARY KEY, role TEXT NOT NULL, content TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)")
+        connection.execute("INSERT INTO messages (id,role,content) VALUES (1,'user','legacy detail')")
+        connection.execute("CREATE TABLE message_embeddings (message_id INTEGER PRIMARY KEY, provider TEXT NOT NULL, model TEXT NOT NULL, dimensions INTEGER NOT NULL, vector_json TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY(message_id) REFERENCES messages(id) ON DELETE CASCADE)")
+        connection.execute("INSERT INTO message_embeddings (message_id,provider,model,dimensions,vector_json) VALUES (1,'old-provider','old-model',8,'[1,1,1,1,1,1,1,1]')")
+        connection.commit()
+        connection.close()
+        with patch.multiple(memory_module, APP_DIR=self.base, DB=old_db):
+            migrated = memory_module.Memory()
+            try:
+                self.assertEqual(migrated.search_embeddings([1] * 8, "old-provider", "old-model", exclude_recent=8)[0]["id"], 1)
+                migrated.save_embedding(1, "new-provider", "new-model", [0, 1, 0, 0, 0, 0, 0, 0])
+                self.assertEqual(migrated.db.execute(
+                    "SELECT COUNT(*) FROM message_embeddings WHERE message_id=1"
+                ).fetchone()[0], 2)
+            finally:
+                migrated.close()
+
+
 if __name__ == "__main__":
     unittest.main()
