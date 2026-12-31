@@ -197,6 +197,16 @@ In the chat CLI:
 
 Use the exact embedding model ID supported by the active OpenAI-compatible or Gemini provider. Gemini's native embedding model can be selected explicitly (for example, `gemini-embedding-001`). Anthropic's native API does not expose embeddings, so it is not supported for this feature. Vectors are stored locally in the AllanVA SQLite database, scoped to provider and model, and removed when embeddings are turned off. Disabling embeddings does not delete conversation history. The first retrieval may index older messages in bounded batches.
 
+## Optional browser UI automation
+
+Browser automation is an optional integration, not a bundled browser. It requires the optional Playwright client and an existing Chromium browser exposing a **loopback-only** Chrome DevTools Protocol endpoint (default `http://127.0.0.1:9222`). No remote CDP endpoint is accepted.
+
+- Install the optional Python extra with `pip install '.[browser]'` from the project checkout.
+- Add exact HTTPS hostnames manually in the AllanVA CLI with `/browser allow docs.example.com`.
+- Inspect readiness with `/browser status`; remove a host with `/browser remove docs.example.com`.
+- Navigation, page reading, clicking, text-field filling and limited keypresses require approval each time. Only allow-listed hostnames and their public-address-validated resources are permitted. Password and file inputs are blocked.
+- A local CDP endpoint must already be configured by the device/browser. Browser connection and action support still require real-device acceptance.
+
 ## Local data
 
 AllanVA's encrypted vault and conversation history remain under `~/.allanva`. NEXUS compatibility indexes, logs, memory and session data remain under `~/.nexus`. No old NEXUS plaintext API key is imported. These local data directories are ignored by Git.
