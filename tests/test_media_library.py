@@ -69,6 +69,43 @@ class MediaLibraryTests(unittest.TestCase):
         self.assertTrue(os.path.isfile(self.track))
 
     @patch("nexus.media_library.fo._gate", return_value=None)
+    def test_local_playlists_can_be_listed_and_searched(self, gate):
+        created = media_library.create_music_playlist({
+            "query": "Sample Track", "field": "title", "name": "Rock Mix"
+        })
+        self.assertTrue(created["ok"])
+        listed = media_library.list_music_playlists({})
+        self.assertEqual(listed["count"], 1)
+        self.assertEqual(listed["playlists"][0]["name"], "Rock Mix")
+        found = media_library.search_music_playlists({"query": "Sample Track"})
+        self.assertEqual(found["found"], 1)
+        self.assertEqual(found["results"][0]["playlist"], "Rock Mix")
+
+    def test_playlist_reader_ignores_entries_outside_shared_storage(self):
+        directory = os.path.join(self.music, media_library.PLAYLIST_DIRNAME)
+        os.makedirs(directory)
+        outside = os.path.join(self.temp.name, "..", "outside-track.mp3")
+        playlist = os.path.join(directory, "Unsafe.m3u8")
+        with open(playlist, "w", encoding="utf-8") as handle:
+            handle.write("#EXTM3U\\n" + os.path.realpath(outside) + "\\n")
+        parsed = media_library._read_playlist(playlist, os.path.realpath(self.temp.name))
+        self.assertTrue(parsed["ok"])
+        self.assertEqual(parsed["count"], 0)
+
+    def test_playlist_listing_ignores_symlinked_playlist(self):
+        directory = os.path.join(self.music, media_library.PLAYLIST_DIRNAME)
+        os.makedirs(directory)
+        target = os.path.join(directory, "real.m3u8")
+        with open(target, "w", encoding="utf-8") as handle:
+            handle.write("#EXTM3U\\n")
+        link = os.path.join(directory, "linked.m3u8")
+        try:
+            os.symlink(target, link)
+        except OSError:
+            self.skipTest("symlinks unavailable")
+        self.assertEqual(media_library.list_music_playlists({})["count"], 1)
+
+    @patch("nexus.media_library.fo._gate", return_value=None)
     def test_existing_playlist_is_never_overwritten(self, gate):
         directory = os.path.join(self.music, media_library.PLAYLIST_DIRNAME)
         os.makedirs(directory)
