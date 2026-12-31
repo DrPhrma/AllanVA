@@ -173,6 +173,17 @@ Shizuku is optional. AllanVA detects whether the `rish` terminal bridge is insta
 
 On Android versions without Wireless debugging, Shizuku requires a supported root or computer-assisted ADB start method. Shizuku does not grant access to every app's private storage, chats, or account data. A working bridge only enables the Android operations AllanVA has explicitly implemented and tested.
 
+## Encrypted local backup and restore
+
+AllanVA includes an encrypted backup utility for the local `~/.allanva` and `~/.nexus` data folders:
+
+```sh
+python -m nexus.backup create ~/storage/downloads/allanva-backup.avb
+python -m nexus.backup restore ~/storage/downloads/allanva-backup.avb
+```
+
+Create asks for a new backup password twice. Restore asks for that password. The backup uses Scrypt-derived Fernet encryption, restrictive file permissions, bounded archive sizes, path/link validation, and rollback if a restore write fails. It never overwrites an existing backup file. Files absent from the backup are left untouched. Stop AllanVA before creating or restoring a backup so live SQLite/session files are not changing. Keep the backup password separately: it cannot be recovered. Automated tests cover encryption, wrong passwords, traversal rejection and symlink/WAL exclusions. Real-device restore acceptance is still required before calling this feature fully verified.
+
 ## Local data
 
 AllanVA's encrypted vault and conversation history remain under `~/.allanva`. NEXUS compatibility indexes, logs, memory and session data remain under `~/.nexus`. No old NEXUS plaintext API key is imported. These local data directories are ignored by Git.
