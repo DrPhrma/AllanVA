@@ -104,16 +104,14 @@ class ResumableDocumentDownloadTests(unittest.TestCase):
             "content-length": "4",
             "content-disposition": 'attachment; filename="payload.exe"',
         }, [b"evil"])
-        with patch.object(downloads.webfiles, "_public", return_value=None), \
-             patch.object(downloads.requests, "get", return_value=response):
+        with patch.object(downloads.webfiles, "_public", return_value=None), patch.object(downloads.requests, "get", return_value=response):
             result = downloads.download_file({"url": "https://example.com/payload.exe"})
         self.assertFalse(result["ok"])
         self.assertIn("Only PDF", result["error"])
 
     def test_redirect_to_private_or_http_destination_is_blocked(self):
         redirect = FakeResponse(302, {"Location": "http://127.0.0.1/internal"}, [])
-        with patch.object(downloads.webfiles, "_public", return_value=None), \
-             patch.object(downloads.requests, "get", return_value=redirect):
+        with patch.object(downloads.webfiles, "_public", return_value=None), patch.object(downloads.requests, "get", return_value=redirect):
             result = downloads.download_file({"url": "https://example.com/file.pdf"})
         self.assertFalse(result["ok"])
         self.assertIn("HTTPS", result["error"])
