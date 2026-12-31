@@ -176,7 +176,109 @@ def create_music_playlist(args: dict) -> dict:
             "format": "M3U8", "note": "Created a local playlist file. Whether a music app imports it depends on that app; this does not alter any streaming-service account playlist."}
 
 
+def _playlist_files() -> tuple[str | None, list[str]]:
+    shared = os.path.realpath(phone.SHARED)
+    folder = os.path.join(shared, "Music", PLAYLIST_DIRNAME)
+    if not os.path.isdir(folder) or os.path.islink(folder):
+        return folder, []
+    paths = []
+    try:
+        with os.scandir(folder) as entries:
+            for entry in entries:
+                if (entry.name.lower().endswith(".m3u8") and entry.is_file(follow_symlinks=False)
+                        and not entry.is_symlink()):
+                    paths.append(entry.path)
+    except OSError:
+        return folder, []
+    return folder, sorted(paths, key=lambda p: os.path.basename(p).casefold())[:200]
+
+
+def _read_playlist(path: str, shared: str) -> dict:
+    try:
+        if os.path.islink(path) or not os.path.isfile(path):
+            return {"ok": False, "error": "Playlist is not a regular file."}
+        if os.path.getsize(path) > 2 * 1024 * 1024:
+            return {"ok": False, "error": "Playlist exceeds the 2 MiB read limit."}
+        entries = []
+        pending_title = ""
+        with open(path, "r", encoding="utf-8-sig") as handle:
+            for raw in handle:
+                line = raw.strip()
+                if not line:
+                    continue
+                if line.startswith("#EXTINF:"):
+                    pending_title = line.split(",", 1)[-1][:220]
+                    continue
+                if line.startswith("#"):
+                    continue
+                candidate = os.path.realpath(line if os.path.isabs(line)
+                                             else os.path.join(os.path.dirname(path), line))
+                try:
+                    if os.path.commonpath((shared, candidate)) != shared:
+                        continue
+                except ValueError:
+                    continue
+                entries.append({"title": pending_title or os.path.basename(candidate),
+                                "path": candidate,
+                                "available": os.path.isfile(candidate)})
+                pending_title = ""
+                if len(entries) >= 1000:
+                    break
+        return {"ok": True, "entries": entries, "count": len(entries)}
+    except (OSError, UnicodeError) as exc:
+        return {"ok": False, "error": "Could not read playlist: " + type(exc).__name__}
+
+
+def list_music_playlists(_args: dict | None = None) -> dict:
+    """List local AllanVA M3U8 playlists without modifying them."""
+    shared = os.path.realpath(phone.SHARED)
+    folder, paths = _playlist_files()
+    playlists = []
+    for path in paths:
+        parsed = _read_playlist(path, shared)
+        if parsed.get("ok"):
+            playlists.append({"name": os.path.basename(path)[:-5],
+                              "path": path, "tracks": parsed["count"],
+                              "missing_tracks": sum(not x["available"] for x in parsed["entries"])})
+    return {"ok": True, "folder": folder, "count": len(playlists),
+            "playlists": playlists,
+            "note": "Only M3U8 files in Music/AllanVA Playlists are listed."}
+
+
+def search_music_playlists(args: dict) -> dict:
+    query = str(args.get("query") or "").strip()[:120]
+    if not query:
+        return {"ok": False, "error": "Enter a track title, artist, or playlist name to search."}
+    needle = query.casefold()
+    shared = os.path.realpath(phone.SHARED)
+    folder, paths = _playlist_files()
+    matches = []
+    for path in paths:
+        parsed = _read_playlist(path, shared)
+        if not parsed.get("ok"):
+            continue
+        playlist_name = os.path.basename(path)[:-5]
+        for entry in parsed["entries"]:
+            if needle in playlist_name.casefold() or needle in entry["title"].casefold() or needle in os.path.basename(entry["path"]).casefold():
+                matches.append({"playlist": playlist_name, **entry})
+                if len(matches) >= 100:
+                    break
+        if len(matches) >= 100:
+            break
+    return {"ok": True, "query": query, "folder": folder,
+            "found": len(matches), "results": matches,
+            "note": "Search is limited to local M3U8 playlists created or stored in AllanVA Playlists."}
+
+
 SCHEMAS = [
+    {"type": "function", "function": {
+        "name": "list_music_playlists",
+        "description": "List local M3U8 playlists in Music/AllanVA Playlists and report track counts. Read-only.",
+        "parameters": {"type": "object", "properties": {}, "required": []}}},
+    {"type": "function", "function": {
+        "name": "search_music_playlists",
+        "description": "Search track titles and playlist names in local M3U8 playlists. Does not access streaming accounts. Read-only.",
+        "parameters": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]}}},
     {"type": "function", "function": {
         "name": "search_music",
         "description": "Search local audio files in shared phone storage by title, artist, album, genre, or any metadata. Does not access streaming app accounts or private data.",
@@ -195,4 +297,6 @@ SCHEMAS = [
 ]
 
 TOOLS = {"search_music": search_music,
-         "create_music_playlist": create_music_playlist}
+         "create_music_playlist": create_music_playlist,
+         "list_music_playlists": list_music_playlists,
+         "search_music_playlists": search_music_playlists}
