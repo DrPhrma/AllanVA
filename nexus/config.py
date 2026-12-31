@@ -35,12 +35,22 @@ def _clean_profile(profile: dict) -> dict:
         raise ValueError("Provider endpoint must use HTTPS; HTTP is allowed only for localhost/loopback OpenAI-compatible providers.")
     if not model or (not api_key and not loopback):
         raise ValueError("AllanVA BYOK provider configuration is incomplete.")
+    raw_limit = profile.get("daily_token_limit", 0)
+    if isinstance(raw_limit, bool):
+        raise ValueError("Daily token limit must be an integer.")
+    try:
+        daily_limit = int(raw_limit)
+    except (TypeError, ValueError):
+        raise ValueError("Daily token limit must be an integer.") from None
+    if daily_limit < 0 or daily_limit > 10_000_000:
+        raise ValueError("Daily token limit must be between 0 and 10000000.")
     return {
         "label": str(profile.get("label") or "BYOK").strip()[:80],
         "base_url": base_url,
         "model": model,
         "api_key": api_key,
         "kind": kind,
+        "daily_token_limit": daily_limit,
     }
 
 
