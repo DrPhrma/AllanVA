@@ -3,7 +3,7 @@ from unittest.mock import patch
 
 import httpx
 
-from allanva.provider import OpenAICompatible, ProviderError
+from allanva.provider import NativeBYOK, OpenAICompatible, ProviderError
 
 
 def provider():
@@ -29,6 +29,20 @@ class ProviderRetryTests(unittest.TestCase):
         self.assertEqual(result["content"], "ok")
         self.assertEqual(post.call_count, 2)
         sleep.assert_called_once_with(0.0)
+
+    def test_native_provider_client_uses_selected_nexus_profile(self):
+        client = NativeBYOK({
+            "kind": "anthropic", "model": "claude-test",
+            "api_key": "not-a-real-key",
+        })
+        with patch("nexus.config.get_active_byok_name", return_value="claude"), \
+             patch("nexus.router.route_chat", return_value={
+                 "ok": True, "message": {"role": "assistant", "content": "native"}
+             }) as route:
+            result = client.complete_message([{"role": "user", "content": "hi"}], tools=[])
+        self.assertEqual(result["content"], "native")
+        self.assertEqual(route.call_args.kwargs["provider"], "claude")
+        self.assertFalse(route.call_args.kwargs["allow_fallback"])
 
     def test_records_token_usage_after_successful_compatible_call(self):
         url = "https://api.example.test/v1/chat/completions"
