@@ -184,6 +184,19 @@ python -m nexus.backup restore ~/storage/downloads/allanva-backup.avb
 
 Create asks for a new backup password twice. Restore asks for that password. The backup uses Scrypt-derived Fernet encryption, restrictive file permissions, bounded archive sizes, path/link validation, and rollback if a restore write fails. It never overwrites an existing backup file. Files absent from the backup are left untouched. Stop AllanVA before creating or restoring a backup so live SQLite/session files are not changing. Keep the backup password separately: it cannot be recovered. Automated tests cover encryption, wrong passwords, traversal rejection and symlink/WAL exclusions. Real-device restore acceptance is still required before calling this feature fully verified.
 
+## Optional semantic memory embeddings
+
+AllanVA keeps lexical SQLite/FTS memory as its default. An optional persistent vector index can improve paraphrase retrieval, but it is **off by default** because embedding calls send older, secret-redacted conversation turns and search queries to the configured provider and may incur charges.
+
+In the chat CLI:
+```text
+/memory embeddings status
+/memory embeddings on text-embedding-3-small
+/memory embeddings off
+```
+
+Use the exact embedding model ID supported by the active OpenAI-compatible or Gemini provider. Gemini's native embedding model can be selected explicitly (for example, `gemini-embedding-001`). Anthropic's native API does not expose embeddings, so it is not supported for this feature. Vectors are stored locally in the AllanVA SQLite database, scoped to provider and model, and removed when embeddings are turned off. Disabling embeddings does not delete conversation history. The first retrieval may index older messages in bounded batches.
+
 ## Local data
 
 AllanVA's encrypted vault and conversation history remain under `~/.allanva`. NEXUS compatibility indexes, logs, memory and session data remain under `~/.nexus`. No old NEXUS plaintext API key is imported. These local data directories are ignored by Git.
