@@ -20,7 +20,7 @@ class CapabilityRegistryTests(unittest.TestCase):
         registry = ToolRegistry(approval_callback=lambda _action: False)
         names = {item.get("function", {}).get("name") for item in registry.definitions}
         expected = {
-            "search_files", "read_pdf", "download_file", "run_shell",
+            "search_files", "read_pdf", "download_apk", "run_shell",
             "run_python", "launch_app", "android_action", "manage_git",
             "listen_speech", "speak_aloud", "manage_routine",
             "manage_diagnostics_schedule", "run_security_scan",
