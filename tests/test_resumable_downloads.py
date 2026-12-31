@@ -80,6 +80,24 @@ class ResumableDocumentDownloadTests(unittest.TestCase):
         self.assertEqual(get.call_args_list[1].kwargs["headers"]["Range"], "bytes=5-")
         self.assertEqual(get.call_args_list[1].kwargs["headers"]["If-Range"], '"v1"')
 
+    def test_resume_rejects_changed_remote_validator(self):
+        first = FakeResponse(200, {
+            "content-type": "application/pdf", "content-length": "10",
+            "content-disposition": 'attachment; filename="paper.pdf"', "etag": '"v1"',
+        }, [b"hello"])
+        second = FakeResponse(206, {
+            "content-type": "application/pdf", "content-length": "5",
+            "content-disposition": 'attachment; filename="paper.pdf"',
+            "content-range": "bytes 5-9/10", "etag": '"v2"',
+        }, [b"world"])
+        with patch.object(downloads.webfiles, "_public", return_value=None), \\
+             patch.object(downloads.requests, "get", side_effect=[first, second]):
+            partial = downloads.download_file({"url": "https://example.com/paper.pdf"})
+            self.assertTrue(partial["resumable"])
+            result = downloads.download_file({"url": "https://example.com/paper.pdf"})
+        self.assertFalse(result["ok"])
+        self.assertIn("changed", result["error"])
+
     def test_executable_archive_and_non_https_urls_are_rejected(self):
         result = downloads.download_file({"url": "http://example.com/payload.exe"})
         self.assertFalse(result["ok"])
