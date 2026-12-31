@@ -277,7 +277,15 @@ def _ics_target(path: str | None) -> Path:
 
 def export_reminders_ics(path: str | None = None, include_sent: bool = False) -> dict:
     target = _ics_target(path)
-    items = list_reminders(100, include_sent=include_sent)["reminders"]
+    conn = _connect()
+    try:
+        sql = "SELECT id,title,due_at FROM reminders"
+        if not include_sent:
+            sql += " WHERE status='pending'"
+        sql += " ORDER BY due_at ASC LIMIT 500"
+        items = [dict(row) for row in conn.execute(sql).fetchall()]
+    finally:
+        conn.close()
     now = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     lines = [
         "BEGIN:VCALENDAR", "VERSION:2.0",
