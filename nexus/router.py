@@ -1,8 +1,10 @@
 """Multi-provider AI router, fallback handler, streamer, and usage tracker."""
 import argparse
+import ipaddress
 import json
 import os
 import time
+from urllib.parse import urlparse
 import urllib.request
 import urllib.error
 from nexus import memory, config
@@ -40,6 +42,15 @@ def _load_env() -> dict[str, str]:
     return env
 
 
+def _is_local_endpoint(base_url: str) -> bool:
+    parsed = urlparse(str(base_url or ""))
+    host = (parsed.hostname or "").lower()
+    try:
+        return host == "localhost" or ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
 def provider_configs() -> dict[str, dict]:
     # All credentials come from AllanVA's decrypted encrypted-vault profiles.
     # No legacy plaintext environment or .env provider keys are read.
@@ -50,17 +61,11 @@ def provider_configs() -> dict[str, dict]:
             "base_url": profile["base_url"],
             "env_key": "ALLANVA_ENCRYPTED_VAULT",
             "model": profile["model"],
-            "requires_key": not profile["base_url"].startswith(
-                ("http://127.0.0.1", "http://localhost", "http://[::1]")
-            ),
-            "has_key": bool(profile["api_key"]) or profile["base_url"].startswith(
-                ("http://127.0.0.1", "http://localhost", "http://[::1]")
-            ),
+            "requires_key": not _is_local_endpoint(profile["base_url"]),
+            "has_key": bool(profile["api_key"]) or _is_local_endpoint(profile["base_url"]),
             "api_key": profile["api_key"],
             "configured": bool(profile["model"]) and (
-                bool(profile["api_key"]) or profile["base_url"].startswith(
-                    ("http://127.0.0.1", "http://localhost", "http://[::1]")
-                )
+                bool(profile["api_key"]) or _is_local_endpoint(profile["base_url"])
             ),
         }
         for name, profile in profiles.items()
