@@ -107,6 +107,16 @@ class OpenAICompatible:
     def complete_message(self, messages: list[dict], temperature: float = 0.4,
                          tools: list[dict] | None = None) -> dict:
         started = time.monotonic()
+        try:
+            from nexus import config as nexus_config, router
+            active = nexus_config.get_active_byok_name()
+            if active:
+                router.assert_usage_allowed(active)
+        except Exception as exc:
+            if isinstance(exc, ProviderError):
+                raise
+            if "Daily token limit reached" in str(exc):
+                raise ProviderError(str(exc)) from exc
         payload = {"model": self.model, "messages": messages, "temperature": temperature}
         if tools:
             payload["tools"] = tools
