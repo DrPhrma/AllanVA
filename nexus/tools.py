@@ -353,3 +353,12 @@ try:
     TOOLS.update(_coding_tools.TOOLS)
 except Exception as _coding_tools_error:
     print("Workspace coding tools registration failed:", _coding_tools_error)
+
+# ALLANVA_LOCAL_MEDIA_LIBRARY
+try:
+    from nexus import media_library as _media_library
+    SCHEMAS.extend(_media_library.SCHEMAS)
+    TOOLS.update(_media_library.TOOLS)
+except Exception as _media_library_error:
+    print("Local media library registration failed:", _media_library_error)
+
