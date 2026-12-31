@@ -94,6 +94,68 @@ def discover_models(base_url: str, api_key: str) -> list[str]:
         return []
 
 
+def validate_provider_profile(profile: dict) -> dict:
+    """Validate credentials and selected model through the provider's model-list API."""
+    if not isinstance(profile, dict):
+        return {"ok": False, "error": "Provider profile is invalid."}
+    base = str(profile.get("base_url") or "").rstrip("/")
+    key = str(profile.get("api_key") or "")
+    model = str(profile.get("model") or "").strip()
+    kind = str(profile.get("kind") or "openai_compat").lower()
+    if not valid_base_url(base) or not model:
+        return {"ok": False, "error": "Provider endpoint or model is invalid."}
+    headers = {}
+    if kind == "anthropic":
+        headers = {"x-api-key": key, "anthropic-version": "2023-06-01"}
+        url = base + "/models"
+    elif kind == "gemini":
+        headers = {"x-goog-api-key": key}
+        url = base + "/models"
+    else:
+        if key:
+            headers["Authorization"] = "Bearer " + key
+        url = base + "/models"
+    try:
+        response = httpx.get(
+            url, headers=headers, timeout=httpx.Timeout(15.0, connect=8.0),
+            follow_redirects=False,
+        )
+    except httpx.HTTPError as exc:
+        return {"ok": False, "error": "Provider validation request failed: " + type(exc).__name__}
+    if response.status_code in (401, 403):
+        return {"ok": False, "authenticated": False,
+                "error": "Provider rejected this key or account access."}
+    if response.status_code in (404, 405):
+        return {"ok": True, "authenticated": None, "model_verified": False,
+                "status": "model_listing_unsupported",
+                "note": "The provider does not expose a compatible model-list endpoint. The model must be verified by a real request."}
+    if response.status_code >= 400:
+        return {"ok": False, "error": f"Provider returned HTTP {response.status_code}."}
+    try:
+        data = response.json()
+    except ValueError:
+        return {"ok": False, "error": "Provider returned malformed model-list data."}
+    rows = data.get("models", []) if kind == "gemini" else data.get("data", [])
+    ids = set()
+    for row in rows if isinstance(rows, list) else []:
+        if not isinstance(row, dict):
+            continue
+        identifier = row.get("name") if kind == "gemini" else row.get("id")
+        if isinstance(identifier, str) and identifier.strip():
+            identifier = identifier.strip()
+            if identifier.startswith("models/"):
+                identifier = identifier[len("models/"):]
+            ids.add(identifier)
+    if ids:
+        found = model in ids
+        return {"ok": found, "authenticated": True, "model_verified": found,
+                "model": model, "available_model_count": len(ids),
+                "error": None if found else "The selected model was not listed for this account."}
+    return {"ok": True, "authenticated": True, "model_verified": False,
+            "status": "model_unverified",
+            "note": "The key was accepted, but the provider returned no model IDs."}
+
+
 def recommended_model(models: list[str]) -> str:
     """Choose a sensible general-purpose default, never an embedding/audio model."""
     if not models:
@@ -251,7 +313,7 @@ def main():
             if line == "/exit":
                 break
             if line == "/help":
-                print("/setup  change BYOK provider or keys\n/provider  list saved BYOK profiles\n/provider switch LABEL  switch active encrypted profile\n/provider limit TOKENS  set daily token cap for active profile (0 = unlimited)\n/usage  show token usage and active daily limit\n/status  show runtime and registered capability status\n/doctor  run local diagnostics\n/security  scan AllanVA source and vault permissions for security issues\n/brief  show device and project briefing\n/search QUERY  search the web with Tavily\n/plan TASK  generate a task plan\n/tools  list available AI tools and permission levels\n/project  ask AllanVA to inspect the current workspace project\n/check OPERATION  run a fixed workspace check (python_version, git_status, git_diff_stat, git_log, python_compile, python_tests)\n/audit  show recent tool execution events\n/workspace  show scoped workspace\n/memory  list saved notes\n/remember TEXT  save a memory note\n/forget ID  delete a memory note\n/clear  clear local conversation history\n/exit  quit")
+                print("/setup  change BYOK provider or keys\n/provider  list saved BYOK profiles\n/provider validate  check active key and model access without sending a chat prompt\n/provider switch LABEL  switch active encrypted profile\n/provider limit TOKENS  set daily token cap for active profile (0 = unlimited)\n/usage  show token usage and active daily limit\n/status  show runtime and registered capability status\n/doctor  run local diagnostics\n/security  scan AllanVA source and vault permissions for security issues\n/brief  show device and project briefing\n/search QUERY  search the web with Tavily\n/plan TASK  generate a task plan\n/tools  list available AI tools and permission levels\n/project  ask AllanVA to inspect the current workspace project\n/check OPERATION  run a fixed workspace check (python_version, git_status, git_diff_stat, git_log, python_compile, python_tests)\n/audit  show recent tool execution events\n/workspace  show scoped workspace\n/memory  list saved notes\n/remember TEXT  save a memory note\n/forget ID  delete a memory note\n/clear  clear local conversation history\n/exit  quit")
                 continue
             if line == "/project":
                 try:
@@ -277,6 +339,13 @@ def main():
                 print("Saved BYOK profiles: " + (available or "none"))
                 print("Daily token limit: " + str(current.get("daily_token_limit", 0) or "unlimited"))
                 print("API keys remain encrypted and hidden. Add another profile with /setup.")
+                continue
+            if line == "/provider validate":
+                try:
+                    current = vault.get("provider", {})
+                    print(json.dumps(validate_provider_profile(current), indent=2, ensure_ascii=False))
+                except Exception as exc:
+                    print("Provider validation error: " + str(exc))
                 continue
             if line.startswith("/provider limit "):
                 raw_limit = line[len("/provider limit "):].strip()
