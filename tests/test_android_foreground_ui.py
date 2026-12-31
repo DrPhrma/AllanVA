@@ -36,8 +36,7 @@ class AndroidForegroundUITests(unittest.TestCase):
             {"text": "Continue", "content_description": "", "enabled": True,
              "bounds": "[0,100][100,200]"},
         ]
-        with patch.object(android_actions, "_screen_nodes", return_value=(nodes, None)), \
-             patch.object(android_actions, "_rish_fixed") as run:
+        with patch.object(android_actions, "_screen_nodes", return_value=(nodes, None)), patch.object(android_actions, "_rish_fixed") as run:
             result = android_actions.tap_text({"text": "Continue"})
         self.assertTrue(result["ambiguous"])
         run.assert_not_called()
@@ -47,16 +46,14 @@ class AndroidForegroundUITests(unittest.TestCase):
             {"text": "Continue", "content_description": "", "enabled": True,
              "bounds": "[0,100][100,200]"}
         ]
-        with patch.object(android_actions, "_screen_nodes", return_value=(nodes, None)), \
-             patch.object(android_actions, "_rish_fixed", return_value={"ok": True}) as run:
+        with patch.object(android_actions, "_screen_nodes", return_value=(nodes, None)), patch.object(android_actions, "_rish_fixed", return_value={"ok": True}) as run:
             result = android_actions.tap_text({"text": "Continue"})
         self.assertTrue(result["ok"])
         self.assertEqual(run.call_args.args[0], "input tap 50 150")
 
     def test_type_text_blocks_password_fields(self):
         node = {"focused": True, "password": True, "class": "android.widget.EditText"}
-        with patch.object(android_actions, "_screen_nodes", return_value=([node], None)), \
-             patch.object(android_actions, "_rish_fixed") as run:
+        with patch.object(android_actions, "_screen_nodes", return_value=([node], None)), patch.object(android_actions, "_rish_fixed") as run:
             result = android_actions.type_text({"text": "secret"})
         self.assertFalse(result["ok"])
         self.assertIn("password", result["error"])
@@ -65,8 +62,7 @@ class AndroidForegroundUITests(unittest.TestCase):
     def test_type_text_shell_quotes_input_and_does_not_return_content(self):
         node = {"focused": True, "password": False, "class": "android.widget.EditText"}
         value = "hello; rm -rf /"
-        with patch.object(android_actions, "_screen_nodes", return_value=([node], None)), \
-             patch.object(android_actions, "_rish_fixed", return_value={"ok": True}) as run:
+        with patch.object(android_actions, "_screen_nodes", return_value=([node], None)), patch.object(android_actions, "_rish_fixed", return_value={"ok": True}) as run:
             result = android_actions.type_text({"text": value})
         self.assertTrue(result["ok"])
         self.assertEqual(result["characters"], len(value))
