@@ -345,3 +345,11 @@ try:
     TOOLS.update(_nexus_security_scan.TOOLS)
 except Exception as _security_scan_error:
     print("Security scan registration failed:", _security_scan_error)
+
+# ALLANVA_WORKSPACE_CODING_TOOLS
+try:
+    from nexus import coding_tools as _coding_tools
+    SCHEMAS.extend(_coding_tools.SCHEMAS)
+    TOOLS.update(_coding_tools.TOOLS)
+except Exception as _coding_tools_error:
+    print("Workspace coding tools registration failed:", _coding_tools_error)
