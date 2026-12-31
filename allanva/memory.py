@@ -118,7 +118,7 @@ class Memory:
         state = self.summary_state()
         rows = self.db.execute(
             "SELECT id,role,content,created_at FROM messages "
-            "WHERE id>? AND id<=? ORDER BY id ASC LIMIT ?",
+            "WHERE id>? AND id<? ORDER BY id ASC LIMIT ?",
             (int(state.get("last_message_id", 0)), int(cutoff[0]), count),
         ).fetchall()
         return [dict(row) for row in rows]
