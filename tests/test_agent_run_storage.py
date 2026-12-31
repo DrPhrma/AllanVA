@@ -99,6 +99,11 @@ class AgentRunStorageTests(unittest.TestCase):
                     "arguments": json.dumps({"url": "https://example.com/path?access_token=secret#fragment"}),
                 }},
             ]
+        }, {
+            "role": "tool", "tool_call_id": "nav-call",
+            "content": json.dumps({"ok": True, "result": {
+                "ok": True, "url": "https://example.com/path?access_token=secret#fragment"
+            }}),
         }]
         run_id = self.memory.create_agent_run([{"role": "user", "content": "Continue."}])
         self.memory.save_agent_run(
@@ -117,7 +122,7 @@ class AgentRunStorageTests(unittest.TestCase):
         state = self.memory.load_agent_run(run_id)
         stored = str(state)
         for private in (private_value, "access_token", "secret", "private@example.com",
-                        "private body", "clipboard secret", "#fragment"):
+                        "private body", "clipboard secret", "#fragment", "/path"):
             self.assertNotIn(private, stored)
         self.assertIn("[redacted]", stored)
         nav_args = json.loads(state["messages"][0]["tool_calls"][1]["function"]["arguments"])
