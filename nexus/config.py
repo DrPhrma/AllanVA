@@ -48,6 +48,7 @@ def _clean_profile(profile: dict) -> dict:
         "label": str(profile.get("label") or "BYOK").strip()[:80],
         "base_url": base_url,
         "model": model,
+        "vision_model": str(profile.get("vision_model") or "").strip()[:160],
         "api_key": api_key,
         "kind": kind,
         "daily_token_limit": daily_limit,
