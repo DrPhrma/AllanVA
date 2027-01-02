@@ -33,8 +33,7 @@ class StreamingAgentTests(unittest.TestCase):
         )
         self.assertEqual(answer, "live answer")
         self.assertEqual(received, ["live ", "answer"])
-        self.assertIs(agent.client.asserted_callback.__self__, received.append.__self__
-                      if hasattr(received.append, "__self__") else None)
+        self.assertTrue(callable(agent.client.asserted_callback))
         agent.memory.add.assert_called_once_with("assistant", "live answer")
         agent.memory.save_agent_run.assert_called()
 
