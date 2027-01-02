@@ -82,6 +82,34 @@ class NativeProviderStreamingTests(unittest.TestCase):
         self.assertEqual(call["function"]["name"], "search_web")
         self.assertEqual(json.loads(call["function"]["arguments"]), {"query": "latest"})
 
+    def test_native_stream_estimates_usage_when_metadata_is_missing(self):
+        cfg = {
+            "kind": "anthropic", "base_url": "https://provider.example.test/v1",
+            "api_key": "test-secret", "model": "test-model",
+            "requires_key": True, "has_key": True,
+        }
+        events = [
+            {"type": "content_block_delta", "index": 0,
+             "delta": {"type": "text_delta", "text": "A native streamed response."}},
+            {"type": "message_stop"},
+        ]
+        with patch("nexus.router.provider_configs", return_value={"claude": cfg}), \
+             patch("nexus.router.get_active_provider", return_value=("claude", [])), \
+             patch("nexus.router.assert_usage_allowed"), \
+             patch("nexus.router._stream_json_events", return_value=iter(events)), \
+             patch("nexus.router.record_usage") as usage:
+            message = router.stream_chat(
+                [{"role": "user", "content": "Explain streaming."}],
+                provider="claude", on_delta=lambda chunk: None,
+            )
+        self.assertEqual(message["content"], "A native streamed response.")
+        self.assertGreater(usage.call_args.args[2], 0)
+        self.assertGreater(usage.call_args.args[3], 0)
+        self.assertEqual(
+            usage.call_args.args[4],
+            usage.call_args.args[2] + usage.call_args.args[3],
+        )
+
     def test_anthropic_stream_without_message_stop_is_rejected(self):
         cfg = {
             "kind": "anthropic", "base_url": "https://provider.example.test/v1",
