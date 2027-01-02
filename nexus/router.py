@@ -197,8 +197,7 @@ def _post_json(url: str, payload: dict, headers: dict, timeout: int = 45) -> dic
             if retry_after is not None:
                 e.close()
                 time.sleep(retry_after)
-                continue
-            raw = e.read().decode("utf-8", errors="replace")
+                continue            raw = e.read().decode("utf-8", errors="replace")
             try:
                 detail = json.loads(raw)
                 if isinstance(detail, dict):
@@ -398,7 +397,6 @@ def _call_anthropic(cfg, messages, model, tools, temperature):
                     "name": block.get("name", ""),
                     "arguments": json.dumps(block.get("input") or {}),                },
             })
-
     out = {"role": "assistant", "content": "".join(text_parts)}
     if calls:
         out["tool_calls"] = calls
@@ -597,8 +595,7 @@ def embed_texts(texts: list[str], model: str, provider: str | None = None,
             {"model": model, "input": clean},
             headers,        )
         rows = response.get("data") or []
-        rows = sorted(rows, key=lambda item: int(item.get("index", 0)))
-        vectors = [row.get("embedding") for row in rows if isinstance(row, dict)]
+        rows = sorted(rows, key=lambda item: int(item.get("index", 0)))        vectors = [row.get("embedding") for row in rows if isinstance(row, dict)]
         usage = response.get("usage") or {}
         token_count = int(usage.get("total_tokens") or 0)
         estimated = not bool(token_count)
@@ -789,7 +786,8 @@ def stream_text(prompt: str, provider: str | None = None, model: str | None = No
                 event_type = event.get("type")
                 usage = event.get("usage") or {}
                 if event_type == "message_start":
-                    prompt_tokens = int(usage.get("input_tokens") or prompt_tokens)
+                    message_usage = (event.get("message") or {}).get("usage") or {}
+                    prompt_tokens = int(message_usage.get("input_tokens") or prompt_tokens)
                 elif event_type == "message_delta":
                     completion_tokens = int(usage.get("output_tokens") or completion_tokens)
                 delta = event.get("delta") or {}
@@ -797,7 +795,6 @@ def stream_text(prompt: str, provider: str | None = None, model: str | None = No
                 if isinstance(value, str) and value:
                     chunks.append(value)
                     yield value
-
         elif cfg["kind"] == "gemini":
             body = {"contents": [{"role": "user",
                                   "parts": [{"text": prompt_text}]}]}
