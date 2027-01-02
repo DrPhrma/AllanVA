@@ -127,6 +127,16 @@ class ProviderRetryTests(unittest.TestCase):
                     tools=[{"type": "function", "function": {"name": "x"}}])
         self.assertEqual(post.call_count, 1)
 
+    def test_http_413_returns_specific_payload_limit_error_without_retry(self):
+        url = "https://api.example.test/v1/chat/completions"
+        response = httpx.Response(
+            413, json={"error": {"message": "Request body too large"}},
+            request=httpx.Request("POST", url),
+        )
+        with patch("allanva.provider.httpx.post", return_value=response) as post:
+            with self.assertRaisesRegex(ProviderError, "payload is too large.*HTTP 413"):
+                provider().complete_message([{"role": "user", "content": "hi"}])
+        self.assertEqual(post.call_count, 1)
     def test_remote_http_endpoint_is_rejected(self):
         with self.assertRaisesRegex(ProviderError, "HTTPS"):
             OpenAICompatible({
