@@ -693,6 +693,7 @@ def _stream_json_events(request, timeout: int = 60):
                     continue
                 data = line[5:].strip()
                 if data == "[DONE]":
+                    yield {"__stream_done__": True}
                     break
                 try:
                     event = json.loads(data)
@@ -791,7 +792,12 @@ def stream_text(prompt: str, provider: str | None = None, model: str | None = No
                 method="POST",
             )
             for event in _stream_json_events(request):
+                if event.get("__stream_done__"):
+                    saw_terminal = True
+                    continue
                 event_type = event.get("type")
+                if event_type == "message_stop":
+                    saw_terminal = True
                 if event_type == "error" or event.get("error"):
                     raise RouterError("Anthropic stream error: " +
                                       str(event.get("error") or event)[:300])
@@ -833,6 +839,9 @@ def stream_text(prompt: str, provider: str | None = None, model: str | None = No
                 candidates = event.get("candidates") or []
                 if not candidates:
                     continue
+                if any(candidate.get("finishReason") for candidate in candidates
+                       if isinstance(candidate, dict)):
+                    saw_terminal = True
                 parts = ((candidates[0].get("content") or {}).get("parts") or [])
                 for part in parts:
                     value = part.get("text") if isinstance(part, dict) else None
@@ -851,7 +860,8 @@ def stream_text(prompt: str, provider: str | None = None, model: str | None = No
             pname, use_model, prompt_tokens, completion_tokens,
             prompt_tokens + completion_tokens,
             int((time.monotonic() - started) * 1000), False,
-            type(exc).__name__ + ": " + str(exc)[:180],
+            type(exc).__name__ + ": " +
+            str(exc).replace(str(cfg.get("api_key") or ""), "[redacted]")[:180],
         )
         raise
     else:
@@ -924,6 +934,7 @@ def stream_chat(messages: list[dict], provider: str | None = None,
     completion_tokens = 0
     text_parts = []
     calls = {}
+    saw_terminal = False
     try:
         if kind == "anthropic":
             if not cfg.get("api_key"):
@@ -1012,6 +1023,9 @@ def stream_chat(messages: list[dict], provider: str | None = None,
                 method="POST",
             )
             for event in _stream_json_events(request):
+                if event.get("__stream_done__"):
+                    saw_terminal = True
+                    continue
                 if event.get("error"):
                     raise RouterError("Gemini stream error: " + str(event["error"])[:400])
                 usage = event.get("usageMetadata") or {}
@@ -1046,12 +1060,26 @@ def stream_chat(messages: list[dict], provider: str | None = None,
                         if isinstance(args, dict):
                             target["function"]["arguments"] = json.dumps(args)
 
+        if not saw_terminal:
+            raise RouterError("Native provider stream ended before its completion marker.")
         if not text_parts and not calls:
             raise RouterError("Native provider stream ended without text or tool calls.")
         message = {"role": "assistant", "content": "".join(text_parts)}
         if calls:
             ordered = sorted(calls.items(), key=lambda item: str(item[0]))
-            message["tool_calls"] = [item[1] for item in ordered]
+            assembled = [item[1] for item in ordered]
+            for call in assembled:
+                try:
+                    parsed_args = json.loads(call["function"].get("arguments") or "{}")
+                except (ValueError, TypeError) as exc:
+                    raise RouterError(
+                        "Native provider returned incomplete tool-call arguments. No tool was executed."
+                    ) from exc
+                if not isinstance(parsed_args, dict):
+                    raise RouterError(
+                        "Native provider returned non-object tool-call arguments. No tool was executed."
+                    )
+            message["tool_calls"] = assembled
         record_usage(
             pname, use_model, prompt_tokens, completion_tokens,
             prompt_tokens + completion_tokens,
