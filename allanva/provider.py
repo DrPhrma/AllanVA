@@ -254,6 +254,7 @@ class OpenAICompatible:
             payload["tools"] = tools
             payload["tool_choice"] = "auto"
         if on_delta is not None:
+            payload["stream"] = True
             return self._stream_message(payload, on_delta)
 
         transient_attempts = 0
