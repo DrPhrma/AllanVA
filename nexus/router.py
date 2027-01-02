@@ -259,6 +259,60 @@ def _content_text(content):
     return str(content or "")
 
 
+def _image_data_url(block: dict) -> tuple[str, str]:
+    image = block.get("image_url")
+    url = image.get("url") if isinstance(image, dict) else image
+    if not isinstance(url, str) or not url.startswith("data:"):
+        raise RouterError("Native vision accepts only locally supplied base64 image data.")
+    header, separator, payload = url[5:].partition(",")
+    mime, marker, encoding = header.partition(";")
+    if not separator or not marker or encoding != "base64" or mime not in {
+        "image/jpeg", "image/png", "image/gif", "image/webp"
+    }:
+        raise RouterError("Image data must use a supported base64 JPEG, PNG, GIF or WebP data URL.")
+    if not payload or len(payload) > 12_000_000 or any(
+        char not in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/="
+        for char in payload
+    ):
+        raise RouterError("Image data is empty, too large or malformed.")
+    return mime, payload
+
+
+def _anthropic_user_content(content) -> list[dict]:
+    if not isinstance(content, list):
+        text = _content_text(content)
+        return [{"type": "text", "text": text}] if text else []
+    blocks = []
+    for item in content:
+        if not isinstance(item, dict):
+            continue
+        if item.get("type") == "text" and isinstance(item.get("text"), str):
+            blocks.append({"type": "text", "text": item["text"]})
+        elif item.get("type") == "image_url":
+            mime, data = _image_data_url(item)
+            blocks.append({
+                "type": "image",
+                "source": {"type": "base64", "media_type": mime, "data": data},
+            })
+    return blocks
+
+
+def _gemini_user_content(content) -> list[dict]:
+    if not isinstance(content, list):
+        text = _content_text(content)
+        return [{"text": text}] if text else []
+    parts = []
+    for item in content:
+        if not isinstance(item, dict):
+            continue
+        if item.get("type") == "text" and isinstance(item.get("text"), str):
+            parts.append({"text": item["text"]})
+        elif item.get("type") == "image_url":
+            mime, data = _image_data_url(item)
+            parts.append({"inline_data": {"mime_type": mime, "data": data}})
+    return parts
+
+
 def _parse_json_value(value):
     if isinstance(value, dict):
         return value
@@ -346,11 +400,8 @@ def _anthropic_messages(messages):
 
             _append_role_message(converted, "assistant", blocks)
         else:
-            text = _content_text(content)
-            _append_role_message(
-                converted, "user",
-                [{"type": "text", "text": text}] if text else []
-            )
+            blocks = _anthropic_user_content(content)
+            _append_role_message(converted, "user", blocks)
 
     flush_results()
 
@@ -495,11 +546,13 @@ def _gemini_messages(messages):
                 converted.append({"role": "user", "parts": [part]})
 
         else:
-            text = _content_text(content)
+            parts = _gemini_user_content(content)
+            if not parts:
+                continue
             if converted and converted[-1]["role"] == "user":
-                converted[-1]["parts"].append({"text": text})
+                converted[-1]["parts"].extend(parts)
             else:
-                converted.append({"role": "user", "parts": [{"text": text}]})
+                converted.append({"role": "user", "parts": parts})
 
     if not converted:
         converted = [{"role": "user", "parts": [{"text": ""}]}]
