@@ -198,7 +198,6 @@ def _post_json(url: str, payload: dict, headers: dict, timeout: int = 45) -> dic
                 e.close()
                 time.sleep(retry_after)
                 continue
-
             raw = e.read().decode("utf-8", errors="replace")
             try:
                 detail = json.loads(raw)
@@ -397,8 +396,7 @@ def _call_anthropic(cfg, messages, model, tools, temperature):
                 "type": "function",
                 "function": {
                     "name": block.get("name", ""),
-                    "arguments": json.dumps(block.get("input") or {}),
-                },
+                    "arguments": json.dumps(block.get("input") or {}),                },
             })
 
     out = {"role": "assistant", "content": "".join(text_parts)}
@@ -597,8 +595,7 @@ def embed_texts(texts: list[str], model: str, provider: str | None = None,
         response = _post_json(
             cfg["base_url"].rstrip("/") + "/embeddings",
             {"model": model, "input": clean},
-            headers,
-        )
+            headers,        )
         rows = response.get("data") or []
         rows = sorted(rows, key=lambda item: int(item.get("index", 0)))
         vectors = [row.get("embedding") for row in rows if isinstance(row, dict)]
@@ -683,14 +680,174 @@ def route_chat(messages: list[dict], provider: str | None = None, model: str | N
     return {"ok": False, "error": "All candidate providers failed.", "attempts": errors}
 
 
-def stream_text(prompt: str, provider: str | None = None, model: str | None = None, chunk_chars: int = 48):
-    res = route_chat([{"role": "user", "content": prompt}], provider=provider, model=model, allow_fallback=True)
-    if not res.get("ok"):
-        raise RouterError(res.get("error") or "Routing failed.")
-    text = (res.get("message") or {}).get("content") or ""
-    step = max(8, int(chunk_chars or 48))
-    for i in range(0, len(text), step):
-        yield text[i : i + step]
+def _stream_json_events(request, timeout: int = 60):
+    """Yield JSON data frames from a server-sent-events response."""
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            for raw_line in response:
+                line = raw_line.decode("utf-8", errors="replace").strip()
+                if not line or line.startswith(":") or not line.startswith("data:"):
+                    continue
+                data = line[5:].strip()
+                if data == "[DONE]":
+                    break
+                try:
+                    event = json.loads(data)
+                except (ValueError, TypeError):
+                    continue
+                if isinstance(event, dict):
+                    yield event
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", errors="replace")[:500]
+        raise RouterError(f"Streaming HTTP {exc.code}: {detail}") from exc
+    except (TimeoutError, OSError) as exc:
+        raise RouterError(f"Streaming connection failed: {type(exc).__name__}") from exc
+
+
+def _estimate_stream_tokens(text: str) -> int:
+    return len(str(text or "").split())
+
+
+def stream_text(prompt: str, provider: str | None = None, model: str | None = None,
+                chunk_chars: int = 48):
+    """Yield live provider text deltas from the selected BYOK profile.
+
+    The legacy chunk_chars argument remains accepted for API compatibility.
+    Streaming is deliberately pinned to the selected profile and never silently
+    switches providers mid-response.
+    """
+    del chunk_chars
+    cfgs = provider_configs()
+    active, _ = get_active_provider()
+    pname = (provider or active).strip().lower()
+    cfg = cfgs.get(pname)
+    if not cfg:
+        raise RouterError(f"Provider '{pname}' is not configured.")
+    if cfg.get("requires_key") and not cfg.get("has_key"):
+        raise RouterError(f"{pname}: provider credentials are unavailable.")
+    assert_usage_allowed(pname)
+    use_model = model or cfg["model"]
+    base = cfg["base_url"].rstrip("/")
+    prompt_text = str(prompt or "")
+    if not prompt_text.strip():
+        raise RouterError("Streaming prompt cannot be empty.")
+
+    started = time.monotonic()
+    chunks = []
+    prompt_tokens = max(1, _estimate_stream_tokens(prompt_text))
+    completion_tokens = 0
+    try:
+        if cfg["kind"] == "openai_compat":
+            body = {
+                "model": use_model,
+                "messages": [{"role": "user", "content": prompt_text}],
+                "stream": True,
+            }
+            headers = {"Content-Type": "application/json",
+                       "User-Agent": "NEXUS-Router/1.0"}
+            if cfg.get("api_key"):
+                headers["Authorization"] = "Bearer " + cfg["api_key"]
+            request = urllib.request.Request(
+                base + "/chat/completions",
+                data=json.dumps(body).encode("utf-8"),
+                headers=headers,
+                method="POST",
+            )
+            for event in _stream_json_events(request):
+                usage = event.get("usage") or {}
+                if usage:
+                    prompt_tokens = int(usage.get("prompt_tokens") or prompt_tokens)
+                    completion_tokens = int(usage.get("completion_tokens") or completion_tokens)
+                choices = event.get("choices") or []
+                if not choices:
+                    continue
+                delta = (choices[0].get("delta") or {})
+                value = delta.get("content")
+                if isinstance(value, str) and value:
+                    chunks.append(value)
+                    yield value
+
+        elif cfg["kind"] == "anthropic":
+            body = {
+                "model": use_model,
+                "max_tokens": 2048,
+                "stream": True,
+                "messages": [{"role": "user", "content": prompt_text}],
+            }
+            request = urllib.request.Request(
+                base + "/messages",
+                data=json.dumps(body).encode("utf-8"),
+                headers={
+                    "Content-Type": "application/json",
+                    "User-Agent": "NEXUS-Router/1.0",
+                    "x-api-key": cfg["api_key"],
+                    "anthropic-version": "2023-06-01",
+                },
+                method="POST",
+            )
+            for event in _stream_json_events(request):
+                event_type = event.get("type")
+                usage = event.get("usage") or {}
+                if event_type == "message_start":
+                    prompt_tokens = int(usage.get("input_tokens") or prompt_tokens)
+                elif event_type == "message_delta":
+                    completion_tokens = int(usage.get("output_tokens") or completion_tokens)
+                delta = event.get("delta") or {}
+                value = delta.get("text") if event_type == "content_block_delta" else None
+                if isinstance(value, str) and value:
+                    chunks.append(value)
+                    yield value
+
+        elif cfg["kind"] == "gemini":
+            body = {"contents": [{"role": "user",
+                                  "parts": [{"text": prompt_text}]}]}
+            url = (base + "/models/" + use_model +
+                   ":streamGenerateContent?alt=sse")
+            request = urllib.request.Request(
+                url,
+                data=json.dumps(body).encode("utf-8"),
+                headers={
+                    "Content-Type": "application/json",
+                    "User-Agent": "NEXUS-Router/1.0",
+                    "x-goog-api-key": cfg["api_key"],
+                },
+                method="POST",
+            )
+            for event in _stream_json_events(request):
+                usage = event.get("usageMetadata") or {}
+                prompt_tokens = int(usage.get("promptTokenCount") or prompt_tokens)
+                completion_tokens = int(
+                    usage.get("candidatesTokenCount") or completion_tokens
+                )
+                candidates = event.get("candidates") or []
+                if not candidates:
+                    continue
+                parts = ((candidates[0].get("content") or {}).get("parts") or [])
+                for part in parts:
+                    value = part.get("text") if isinstance(part, dict) else None
+                    if isinstance(value, str) and value:
+                        chunks.append(value)
+                        yield value
+        else:
+            raise RouterError(
+                f"Streaming is not supported for provider kind '{cfg['kind']}'."
+            )
+    except Exception as exc:
+        record_usage(
+            pname, use_model, prompt_tokens, completion_tokens,
+            prompt_tokens + completion_tokens,
+            int((time.monotonic() - started) * 1000), False,
+            type(exc).__name__ + ": " + str(exc)[:180],
+        )
+        raise
+    else:
+        if not completion_tokens:
+            completion_tokens = _estimate_stream_tokens("".join(chunks))
+        record_usage(
+            pname, use_model, prompt_tokens, completion_tokens,
+            prompt_tokens + completion_tokens,
+            int((time.monotonic() - started) * 1000), True,
+        )
 
 
 def _schema(name: str, desc: str, props: dict, req: tuple = ()) -> dict:
