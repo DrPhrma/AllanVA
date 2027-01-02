@@ -83,6 +83,56 @@ class NativeProviderStreamingTests(unittest.TestCase):
         self.assertEqual(call["function"]["name"], "search_web")
         self.assertEqual(json.loads(call["function"]["arguments"]), {"query": "latest"})
 
+    def test_anthropic_stream_without_message_stop_is_rejected(self):
+        cfg = {
+            "kind": "anthropic", "base_url": "https://provider.example.test/v1",
+            "api_key": "test-secret", "model": "test-model",
+            "requires_key": True, "has_key": True,
+        }
+        with patch("nexus.router.provider_configs", return_value={"claude": cfg}), \
+             patch("nexus.router.get_active_provider", return_value=("claude", [])), \
+             patch("nexus.router.assert_usage_allowed"), \
+             patch("nexus.router._stream_json_events", return_value=iter([
+                 {"type": "content_block_delta", "index": 0,
+                  "delta": {"type": "text_delta", "text": "partial"}},
+             ])), \
+             patch("nexus.router.record_usage") as usage:
+            with self.assertRaisesRegex(router.RouterError, "completion marker"):
+                router.stream_chat(
+                    [{"role": "user", "content": "hi"}],
+                    provider="claude", on_delta=lambda chunk: None,
+                )
+        self.assertFalse(usage.call_args.args[6])
+        self.assertNotIn("test-secret", usage.call_args.args[7])
+
+    def test_anthropic_incomplete_tool_json_is_rejected(self):
+        events = [
+            {"type": "content_block_start", "index": 0,
+             "content_block": {"type": "tool_use", "id": "tool_1",
+                               "name": "search_web", "input": {}}},
+            {"type": "content_block_delta", "index": 0,
+             "delta": {"type": "input_json_delta", "partial_json": "{\"query\":"}},
+            {"type": "message_stop"},
+        ]
+        cfg = {
+            "kind": "anthropic", "base_url": "https://provider.example.test/v1",
+            "api_key": "test-secret", "model": "test-model",
+            "requires_key": True, "has_key": True,
+        }
+        with patch("nexus.router.provider_configs", return_value={"claude": cfg}), \
+             patch("nexus.router.get_active_provider", return_value=("claude", [])), \
+             patch("nexus.router.assert_usage_allowed"), \
+             patch("nexus.router._stream_json_events", return_value=iter(events)), \
+             patch("nexus.router.record_usage"):
+            with self.assertRaisesRegex(router.RouterError, "incomplete tool-call arguments"):
+                router.stream_chat(
+                    [{"role": "user", "content": "search"}],
+                    provider="claude", tools=[{"type": "function", "function": {
+                        "name": "search_web", "parameters": {"type": "object"},
+                    }}],
+                    on_delta=lambda chunk: None,
+                )
+
     def test_native_byok_uses_streaming_router_when_callback_supplied(self):
         client = NativeBYOK({
             "kind": "anthropic", "model": "claude-test",
