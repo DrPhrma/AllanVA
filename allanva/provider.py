@@ -121,6 +121,7 @@ class OpenAICompatible:
             tool_calls = {}
             usage = {}
             emitted_any = False
+            saw_terminal = False
             try:
                 with httpx.stream(
                     "POST", url, headers=headers, json=copy.deepcopy(payload),
@@ -172,6 +173,7 @@ class OpenAICompatible:
                             continue
                         data = line[5:].strip()
                         if data == "[DONE]":
+                            saw_terminal = True
                             break
                         try:
                             event = json.loads(data)
@@ -184,6 +186,8 @@ class OpenAICompatible:
                         if isinstance(event.get("usage"), dict):
                             usage.update(event["usage"])
                         for choice in event.get("choices") or []:
+                            if choice.get("finish_reason") is not None:
+                                saw_terminal = True
                             delta = choice.get("delta") or {}
                             if delta.get("role"):
                                 message["role"] = delta["role"]
@@ -211,10 +215,25 @@ class OpenAICompatible:
                                     target["function"]["arguments"] += function["arguments"]
                                     emitted_any = True
 
+                if not saw_terminal:
+                    raise ProviderError("Provider stream ended before its completion marker.")
                 if not message["content"] and not tool_calls:
                     raise ProviderError("Provider stream ended without text or tool calls.")
                 if tool_calls:
-                    message["tool_calls"] = [tool_calls[index] for index in sorted(tool_calls)]
+                    assembled = [tool_calls[index] for index in sorted(tool_calls)]
+                    for call in assembled:
+                        arguments = call["function"].get("arguments") or "{}"
+                        try:
+                            parsed = json.loads(arguments)
+                        except (ValueError, TypeError) as exc:
+                            raise ProviderError(
+                                "Provider returned incomplete tool-call arguments. No tool was executed."
+                            ) from exc
+                        if not isinstance(parsed, dict):
+                            raise ProviderError(
+                                "Provider returned non-object tool-call arguments. No tool was executed."
+                            )
+                    message["tool_calls"] = assembled
                 self._record_usage(usage, int((time.monotonic() - started) * 1000))
                 return message
             except ProviderError:
