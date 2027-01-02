@@ -898,3 +898,172 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
+def stream_chat(messages: list[dict], provider: str | None = None,
+                model: str | None = None, tools: list[dict] | None = None,
+                temperature: float = 0.2, on_delta=None) -> dict:
+    """Stream a native Claude/Gemini chat turn, preserving history and tool calls."""
+    cfgs = provider_configs()
+    active, _ = get_active_provider()
+    pname = (provider or active).strip().lower()
+    cfg = cfgs.get(pname)
+    if not cfg:
+        raise RouterError(f"Provider '{pname}' is not configured.")
+    kind = cfg.get("kind")
+    if kind not in {"anthropic", "gemini"}:
+        raise RouterError(f"Native streaming does not support provider kind '{kind}'.")
+    if cfg.get("requires_key") and not cfg.get("has_key"):
+        raise RouterError(f"{pname}: provider credentials are unavailable.")
+    assert_usage_allowed(pname)
+    use_model = model or cfg["model"]
+    started = time.monotonic()
+    prompt_tokens = max(1, sum(
+        len(_content_text(item.get("content")).split())
+        for item in messages if item.get("role") in {"system", "user", "assistant", "tool"}
+    ))
+    completion_tokens = 0
+    text_parts = []
+    calls = {}
+    try:
+        if kind == "anthropic":
+            if not cfg.get("api_key"):
+                raise RouterError("Anthropic API key is missing.")
+            system_text, conversation = _anthropic_messages(messages)
+            body = {
+                "model": use_model, "max_tokens": 2048,
+                "temperature": temperature, "stream": True,
+                "messages": conversation,
+            }
+            if system_text:
+                body["system"] = system_text
+            declarations = _anthropic_tools(tools)
+            if declarations:
+                body["tools"] = declarations
+            request = urllib.request.Request(
+                cfg["base_url"].rstrip("/") + "/messages",
+                data=json.dumps(body).encode("utf-8"),
+                headers={
+                    "Content-Type": "application/json",
+                    "User-Agent": "NEXUS-Router/1.0",
+                    "x-api-key": cfg["api_key"],
+                    "anthropic-version": "2023-06-01",
+                },
+                method="POST",
+            )
+            for event in _stream_json_events(request):
+                event_type = event.get("type")
+                if event_type == "error" or event.get("error"):
+                    raise RouterError("Anthropic stream error: " +
+                                      str(event.get("error") or event)[:400])
+                if event_type == "message_start":
+                    usage = (event.get("message") or {}).get("usage") or {}
+                    prompt_tokens = int(usage.get("input_tokens") or prompt_tokens)
+                elif event_type == "message_delta":
+                    usage = event.get("usage") or {}
+                    completion_tokens = int(usage.get("output_tokens") or completion_tokens)
+                elif event_type == "content_block_start":
+                    index = event.get("index")
+                    block = event.get("content_block") or {}
+                    if isinstance(index, int) and block.get("type") == "tool_use":
+                        calls[index] = {
+                            "id": block.get("id") or f"claude_call_{index}",
+                            "type": "function",
+                            "function": {
+                                "name": str(block.get("name") or ""),
+                                "arguments": "",
+                            },
+                        }
+                elif event_type == "content_block_delta":
+                    index = event.get("index")
+                    delta = event.get("delta") or {}
+                    if delta.get("type") == "text_delta":
+                        value = delta.get("text")
+                        if isinstance(value, str) and value:
+                            text_parts.append(value)
+                            if on_delta:
+                                on_delta(value)
+                    elif delta.get("type") == "input_json_delta" and index in calls:
+                        calls[index]["function"]["arguments"] += str(
+                            delta.get("partial_json") or ""
+                        )
+
+        else:
+            if not cfg.get("api_key"):
+                raise RouterError("Gemini API key is missing.")
+            system_text, conversation = _gemini_messages(messages)
+            body = {
+                "contents": conversation,
+                "generationConfig": {"temperature": temperature},
+            }
+            if system_text:
+                body["systemInstruction"] = {"parts": [{"text": system_text}]}
+            declarations = _gemini_tools(tools)
+            if declarations:
+                body["tools"] = declarations
+            url = (cfg["base_url"].rstrip("/") + "/models/" + use_model +
+                   ":streamGenerateContent?alt=sse")
+            request = urllib.request.Request(
+                url, data=json.dumps(body).encode("utf-8"),
+                headers={
+                    "Content-Type": "application/json",
+                    "User-Agent": "NEXUS-Router/1.0",
+                    "x-goog-api-key": cfg["api_key"],
+                },
+                method="POST",
+            )
+            for event in _stream_json_events(request):
+                if event.get("error"):
+                    raise RouterError("Gemini stream error: " + str(event["error"])[:400])
+                usage = event.get("usageMetadata") or {}
+                prompt_tokens = int(usage.get("promptTokenCount") or prompt_tokens)
+                completion_tokens = int(
+                    usage.get("candidatesTokenCount") or completion_tokens
+                )
+                candidates = event.get("candidates") or []
+                if not candidates:
+                    continue
+                parts = ((candidates[0].get("content") or {}).get("parts") or [])
+                for index, part in enumerate(parts):
+                    if not isinstance(part, dict):
+                        continue
+                    value = part.get("text")
+                    if isinstance(value, str) and value:
+                        text_parts.append(value)
+                        if on_delta:
+                            on_delta(value)
+                    function_call = part.get("functionCall")
+                    if isinstance(function_call, dict) and function_call.get("name"):
+                        key = (index, str(function_call["name"]))
+                        target = calls.setdefault(key, {
+                            "id": f"gemini_call_{index}",
+                            "type": "function",
+                            "function": {
+                                "name": str(function_call["name"]),
+                                "arguments": "{}",
+                            },
+                        })
+                        args = function_call.get("args")
+                        if isinstance(args, dict):
+                            target["function"]["arguments"] = json.dumps(args)
+
+        if not text_parts and not calls:
+            raise RouterError("Native provider stream ended without text or tool calls.")
+        message = {"role": "assistant", "content": "".join(text_parts)}
+        if calls:
+            ordered = sorted(calls.items(), key=lambda item: str(item[0]))
+            message["tool_calls"] = [item[1] for item in ordered]
+        record_usage(
+            pname, use_model, prompt_tokens, completion_tokens,
+            prompt_tokens + completion_tokens,
+            int((time.monotonic() - started) * 1000), True,
+        )
+        return message
+    except Exception as exc:
+        record_usage(
+            pname, use_model, prompt_tokens, completion_tokens,
+            prompt_tokens + completion_tokens,
+            int((time.monotonic() - started) * 1000), False,
+            type(exc).__name__ + ": " + str(exc)[:180],
+        )
+        raise
+
