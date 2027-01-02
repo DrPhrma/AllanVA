@@ -801,11 +801,8 @@ def stream_text(prompt: str, provider: str | None = None, model: str | None = No
             )
             for event in _stream_json_events(request):
                 if event.get("__stream_done__"):
-                    saw_terminal = True
                     continue
                 event_type = event.get("type")
-                if event_type == "message_stop":
-                    saw_terminal = True
                 if event_type == "error" or event.get("error"):
                     raise RouterError("Anthropic stream error: " +
                                       str(event.get("error") or event)[:300])
@@ -847,9 +844,6 @@ def stream_text(prompt: str, provider: str | None = None, model: str | None = No
                 candidates = event.get("candidates") or []
                 if not candidates:
                     continue
-                if any(candidate.get("finishReason") for candidate in candidates
-                       if isinstance(candidate, dict)):
-                    saw_terminal = True
                 parts = ((candidates[0].get("content") or {}).get("parts") or [])
                 for part in parts:
                     value = part.get("text") if isinstance(part, dict) else None
