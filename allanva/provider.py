@@ -118,6 +118,7 @@ class OpenAICompatible:
             message = {"role": "assistant", "content": ""}
             tool_calls = {}
             usage = {}
+            emitted_any = False
             try:
                 with httpx.stream(
                     "POST", url, headers=headers, json=copy.deepcopy(payload),
@@ -125,12 +126,14 @@ class OpenAICompatible:
                     follow_redirects=False,
                 ) as response:
                     if response.status_code == 413:
+                        response.read()
                         detail = self._error_detail(response)
                         raise ProviderError(
                             "Provider rejected the request because its payload is too large (HTTP 413). "
                             + (detail[:500] if detail else "")
                         )
                     if response.status_code == 400:
+                        response.read()
                         detail = self._error_detail(response)
                         fallback = self._apply_compatibility_fallback(payload, detail)
                         if fallback and compatibility_attempts < 3:
@@ -185,6 +188,7 @@ class OpenAICompatible:
                             text = delta.get("content")
                             if isinstance(text, str) and text:
                                 message["content"] += text
+                                emitted_any = True
                                 on_delta(text)
                             for item in delta.get("tool_calls") or []:
                                 index = item.get("index")
@@ -203,6 +207,7 @@ class OpenAICompatible:
                                     target["function"]["name"] += function["name"]
                                 if isinstance(function.get("arguments"), str):
                                     target["function"]["arguments"] += function["arguments"]
+                                    emitted_any = True
 
                 if not message["content"] and not tool_calls:
                     raise ProviderError("Provider stream ended without text or tool calls.")
@@ -215,6 +220,11 @@ class OpenAICompatible:
             except httpx.HTTPStatusError as exc:
                 raise ProviderError(f"Provider returned HTTP {exc.response.status_code}.") from exc
             except (httpx.TimeoutException, httpx.NetworkError) as exc:
+                if emitted_any:
+                    raise ProviderError(
+                        "Provider stream was interrupted after partial output. "
+                        "The response was not automatically retried to avoid duplicated text or tool arguments."
+                    ) from exc
                 if transient_attempts < self.MAX_ATTEMPTS - 1:
                     time.sleep(min(float(2 ** transient_attempts), self.MAX_RETRY_WAIT))
                     transient_attempts += 1
