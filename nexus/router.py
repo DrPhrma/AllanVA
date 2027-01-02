@@ -712,6 +712,14 @@ def _estimate_stream_tokens(text: str) -> int:
     return len(str(text or "").split())
 
 
+def _safe_stream_error(exc: Exception, cfg: dict) -> str:
+    detail = str(exc)
+    secret = str(cfg.get("api_key") or "")
+    if secret:
+        detail = detail.replace(secret, "[redacted]")
+    return type(exc).__name__ + ": " + detail[:180]
+
+
 def stream_text(prompt: str, provider: str | None = None, model: str | None = None,
                 chunk_chars: int = 48):
     """Yield live provider text deltas from the selected BYOK profile.
@@ -860,8 +868,7 @@ def stream_text(prompt: str, provider: str | None = None, model: str | None = No
             pname, use_model, prompt_tokens, completion_tokens,
             prompt_tokens + completion_tokens,
             int((time.monotonic() - started) * 1000), False,
-            type(exc).__name__ + ": " +
-            str(exc).replace(str(cfg.get("api_key") or ""), "[redacted]")[:180],
+            _safe_stream_error(exc, cfg),
         )
         raise
     else:
@@ -1091,7 +1098,7 @@ def stream_chat(messages: list[dict], provider: str | None = None,
             pname, use_model, prompt_tokens, completion_tokens,
             prompt_tokens + completion_tokens,
             int((time.monotonic() - started) * 1000), False,
-            type(exc).__name__ + ": " + str(exc)[:180],
+            _safe_stream_error(exc, cfg),
         )
         raise
 
