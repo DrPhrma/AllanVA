@@ -234,7 +234,26 @@ class OpenAICompatible:
                                 "Provider returned non-object tool-call arguments. No tool was executed."
                             )
                     message["tool_calls"] = assembled
-                self._record_usage(usage, int((time.monotonic() - started) * 1000))
+                prompt_blob = json.dumps({
+                    "messages": payload.get("messages", []),
+                    "tools": payload.get("tools", []),
+                }, ensure_ascii=False)
+                completion_blob = message.get("content") or ""
+                completion_blob += "".join(
+                    call["function"].get("arguments", "")
+                    for call in message.get("tool_calls", [])
+                )
+                prompt_estimate = max(1, (len(prompt_blob) + 3) // 4)
+                completion_estimate = max(1, (len(completion_blob) + 3) // 4)
+                prompt_count = int(usage.get("prompt_tokens") or prompt_estimate)
+                completion_count = int(usage.get("completion_tokens") or completion_estimate)
+                total_count = int(usage.get("total_tokens") or
+                                  prompt_count + completion_count)
+                self._record_usage({
+                    "prompt_tokens": prompt_count,
+                    "completion_tokens": completion_count,
+                    "total_tokens": total_count,
+                }, int((time.monotonic() - started) * 1000))
                 return message
             except ProviderError:
                 raise
