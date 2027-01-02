@@ -163,5 +163,27 @@ class ProviderRetryTests(unittest.TestCase):
         self.assertNotIn("Authorization", post.call_args.kwargs["headers"])
 
 
+    def test_estimates_usage_when_non_streaming_provider_omits_metadata(self):
+        url = "https://api.example.test/v1/chat/completions"
+        response = httpx.Response(
+            200,
+            json={"choices": [{"message": {
+                "role": "assistant",
+                "content": "A useful response with enough text to estimate.",
+            }}]},
+            request=httpx.Request("POST", url),
+        )
+        with patch("allanva.provider.httpx.post", return_value=response), \\
+             patch("nexus.router.record_usage") as record:
+            provider().complete_message([
+                {"role": "user", "content": "Please explain how this works."}
+            ])
+        self.assertGreater(record.call_args.args[2], 0)
+        self.assertGreater(record.call_args.args[3], 0)
+        self.assertEqual(
+            record.call_args.args[4],
+            record.call_args.args[2] + record.call_args.args[3],
+        )
+
 if __name__ == "__main__":
     unittest.main()
