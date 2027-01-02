@@ -36,7 +36,7 @@ def _fit_request_messages(messages: list[dict], tools: list[dict] | None = None,
     def size(items):
         return len(json.dumps(items, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
     tool_bytes = size(tools or [])
-    message_budget = max(16_000, max_bytes - tool_bytes)
+    message_budget = max(1, max_bytes - tool_bytes)
     system_index = next((i for i, item in enumerate(fitted) if item.get("role") == "system"), None)
     user_indices = [i for i, item in enumerate(fitted) if item.get("role") == "user"]
     latest_user = user_indices[-1] if user_indices else None
