@@ -161,9 +161,10 @@ def index_photos(limit=MAX_PER_CALL, name=None, progress=None):
         return _no_permission()
     db = connect()
     rows = _photos(db, name)
-    known = {r[0]: (r[1], r[2]) for r in db.execute(
-        "SELECT path, size, mtime FROM photo_tags")}
-    todo = [r for r in rows if known.get(r[0]) != (r[1], r[2])
+    active_model = model()
+    known = {r[0]: (r[1], r[2], r[3]) for r in db.execute(
+        "SELECT path, size, mtime, model FROM photo_tags")}
+    todo = [r for r in rows if known.get(r[0]) != (r[1], r[2], active_model)
             and os.path.isfile(r[0])]
     done = failed = 0
     stopped, first_err = None, None
