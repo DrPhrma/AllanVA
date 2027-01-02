@@ -969,7 +969,12 @@ def stream_chat(messages: list[dict], provider: str | None = None,
                 method="POST",
             )
             for event in _stream_json_events(request):
+                if event.get("__stream_done__"):
+                    saw_terminal = True
+                    continue
                 event_type = event.get("type")
+                if event_type == "message_stop":
+                    saw_terminal = True
                 if event_type == "error" or event.get("error"):
                     raise RouterError("Anthropic stream error: " +
                                       str(event.get("error") or event)[:400])
@@ -1043,6 +1048,9 @@ def stream_chat(messages: list[dict], provider: str | None = None,
                 candidates = event.get("candidates") or []
                 if not candidates:
                     continue
+                if any(candidate.get("finishReason") for candidate in candidates
+                       if isinstance(candidate, dict)):
+                    saw_terminal = True
                 parts = ((candidates[0].get("content") or {}).get("parts") or [])
                 for index, part in enumerate(parts):
                     if not isinstance(part, dict):
