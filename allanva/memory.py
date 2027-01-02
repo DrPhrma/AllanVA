@@ -642,4 +642,48 @@ class Memory:
     def record_tool_event(self, tool: str, outcome: str, details: dict):
         safe_details = _redact_secrets(json.dumps(details, ensure_ascii=False))
         self.db.execute(
-            "INSERT INTO tool_audit(tool,outcome,details) VALUES(?,?,?)",
+            "INSERT INTO tool_audit(tool,outcome,details) VALUES(?,?,?)",            (tool, outcome, safe_details[:4000]),
+        )
+        self.db.commit()
+
+    def recent_tool_events(self, limit: int = 10) -> list[tuple]:
+        return self.db.execute(
+            "SELECT tool,outcome,created_at FROM tool_audit ORDER BY id DESC LIMIT ?",
+            (limit,),
+        ).fetchall()
+
+    def add_note(self, content: str) -> int:
+        clean = str(content or "").strip()
+        if not clean or len(clean) > 2000:
+            raise ValueError("A memory note must contain 1 to 2000 characters.")
+        if _contains_secret(clean):
+            raise ValueError("Memory notes cannot contain API keys, passwords or tokens.")
+        normalized = " ".join(unicodedata.normalize("NFKC", clean).casefold().split())
+        for note_id, existing in self.db.execute("SELECT id,content FROM saved_notes"):
+            previous = " ".join(unicodedata.normalize("NFKC", existing).casefold().split())
+            if previous == normalized:
+                raise ValueError("An equivalent memory note already exists as #" + str(note_id) + ".")
+        cursor = self.db.execute("INSERT INTO saved_notes(content) VALUES(?)", (clean,))
+        self.db.commit()
+        return int(cursor.lastrowid)
+
+    def saved_notes(self, limit: int = 30) -> list[tuple]:
+        return self.db.execute(
+            "SELECT id,content,created_at FROM saved_notes ORDER BY id DESC LIMIT ?",
+            (limit,),
+        ).fetchall()
+
+    def delete_note(self, note_id: int) -> bool:
+        cursor = self.db.execute("DELETE FROM saved_notes WHERE id=?", (note_id,))
+        self.db.commit()
+        return cursor.rowcount > 0
+
+    def clear(self):
+        self.db.execute("DELETE FROM messages")
+        self.db.execute("DELETE FROM message_embeddings")
+        self.db.execute("DELETE FROM agent_runs")
+        self.db.execute("DELETE FROM conversation_summary")
+        self.db.commit()
+
+    def close(self):
+        self.db.close()
