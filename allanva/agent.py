@@ -374,7 +374,7 @@ class Agent:
             )
             try:
                 request_messages = _fit_request_messages(messages, self.tools.definitions)
-                if on_delta is not None and hasattr(self.client, "_stream_message"):
+                if on_delta is not None and getattr(self.client, "supports_streaming", False):
                     message = self.client.complete_message(
                         request_messages, tools=self.tools.definitions,
                         on_delta=on_delta,
