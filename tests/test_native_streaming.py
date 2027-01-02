@@ -72,9 +72,8 @@ class NativeProviderStreamingTests(unittest.TestCase):
                 {"text": "a result"},
                 {"functionCall": {"name": "search_web",
                                   "args": {"query": "latest"} }},
-            ]}}],
-             "usageMetadata": {"promptTokenCount": 10, "candidatesTokenCount": 8},
-             "finishReason": "STOP"},
+            ]}, "finishReason": "STOP"}],
+             "usageMetadata": {"promptTokenCount": 10, "candidatesTokenCount": 8}},
         ]
         message, deltas, _ = self._run("gemini", "gemini", events)
         self.assertEqual(message["content"], "I found a result")
