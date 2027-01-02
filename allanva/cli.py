@@ -719,7 +719,7 @@ def main():
                 )
                 # Streaming callbacks print each text delta as it arrives. Native
                 # providers without a streaming adapter return a complete answer.
-                if not hasattr(agent.client, "_stream_message"):
+                if not getattr(agent.client, "supports_streaming", False):
                     print(answer, end="")
                 print()
             except Exception as exc:
