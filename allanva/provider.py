@@ -136,6 +136,13 @@ class OpenAICompatible:
                     timeout=httpx.Timeout(90.0, connect=15.0),
                     follow_redirects=False,
                 )
+                if response.status_code == 413:
+                    detail = self._error_detail(response)
+                    raise ProviderError(
+                        "Provider rejected the request because its payload is too large (HTTP 413). "
+                        "AllanVA has already bounded conversation history; the provider may have "
+                        "a strict limit on tool definitions or request size. " + (detail[:500] if detail else "")
+                    )
                 if response.status_code == 400:
                     detail = self._error_detail(response)
                     fallback = self._apply_compatibility_fallback(payload, detail)
