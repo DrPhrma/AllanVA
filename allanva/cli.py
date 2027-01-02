@@ -314,7 +314,7 @@ def main():
             if line == "/exit":
                 break
             if line == "/help":
-                print("/setup  change BYOK provider or keys\n/provider  list saved BYOK profiles\n/provider validate  check active key and model access without sending a chat prompt\n/provider switch LABEL  switch active encrypted profile\n/provider limit TOKENS  set daily token cap for active profile (0 = unlimited)\n/usage  show token usage and active daily limit\n/runs  list saved agent runs\n/resume RUN_ID  safely continue a saved run without repeating uncertain actions\n/remind list | add TITLE | ISO8601 | delete ID | dispatch | export [PATH]  manage local reminders and export calendar events\n/browser status | allow DOMAIN | remove DOMAIN  configure explicit browser domain allow-list\n/status  show runtime and registered capability status\n/doctor  run local diagnostics\n/security  scan AllanVA source and vault permissions for security issues\n/brief  show device and project briefing\n/search QUERY  search the web with Tavily\n/plan TASK  generate a task plan\n/tools  list available AI tools and permission levels\n/project  ask AllanVA to inspect the current workspace project\n/check OPERATION  run a fixed workspace check (python_version, git_status, git_diff_stat, git_log, python_compile, python_tests)\n/audit  show recent tool execution events\n/workspace  show scoped workspace\n/memory  list saved notes\n/memory embeddings status | on MODEL_ID | backfill [COUNT] | off  manage optional semantic memory (off by default)\n/remember TEXT  save a memory note\n/forget ID  delete a memory note\n/clear  clear local conversation history\n/exit  quit")
+                print("/setup  change BYOK provider or keys\n/provider  list saved BYOK profiles\n/provider validate  check active key and model access without sending a chat prompt\n/provider switch LABEL  switch active encrypted profile\n/provider limit TOKENS  set daily token cap for active profile (0 = unlimited)\n/vision model [MODEL_ID|reset]  choose a separate vision model for the active BYOK profile\n/usage  show token usage and active daily limit\n/runs  list saved agent runs\n/resume RUN_ID  safely continue a saved run without repeating uncertain actions\n/remind list | add TITLE | ISO8601 | delete ID | dispatch | export [PATH]  manage local reminders and export calendar events\n/browser status | allow DOMAIN | remove DOMAIN  configure explicit browser domain allow-list\n/status  show runtime and registered capability status\n/doctor  run local diagnostics\n/security  scan AllanVA source and vault permissions for security issues\n/brief  show device and project briefing\n/search QUERY  search the web with Tavily\n/plan TASK  generate a task plan\n/tools  list available AI tools and permission levels\n/project  ask AllanVA to inspect the current workspace project\n/check OPERATION  run a fixed workspace check (python_version, git_status, git_diff_stat, git_log, python_compile, python_tests)\n/audit  show recent tool execution events\n/workspace  show scoped workspace\n/memory  list saved notes\n/memory embeddings status | on MODEL_ID | backfill [COUNT] | off  manage optional semantic memory (off by default)\n/remember TEXT  save a memory note\n/forget ID  delete a memory note\n/clear  clear local conversation history\n/exit  quit")
                 continue
             if line == "/project":
                 try:
@@ -331,6 +331,46 @@ def main():
                     print("NEXUS tools unavailable: " + agent.tools._nexus_load_error)
                 for item in agent.tools.descriptions:
                     print(f"{item['name']} | risk={item['risk']} | approval={item['approval']}")
+                continue
+            if line == "/vision model":
+                current = vault.get("provider", {})
+                print("Vision model: " + str(current.get("vision_model") or current.get("model") or "not configured"))
+                print("The main chat model is used when no separate vision model is set.")
+                continue
+            if line.startswith("/vision model "):
+                requested = line[len("/vision model "):].strip()
+                try:
+                    profiles = {
+                        name: dict(profile)
+                        for name, profile in provider_profiles(vault).items()
+                    }
+                    active_name = active_provider_name(vault, profiles)
+                    if not active_name:
+                        raise ValueError("No active BYOK profile is configured.")
+                    if requested.lower() == "reset":
+                        profiles[active_name]["vision_model"] = ""
+                        message = "Vision model reset to the main chat model."
+                    else:
+                        candidate_profile = dict(profiles[active_name])
+                        candidate_profile["model"] = requested
+                        validation = validate_provider_profile(candidate_profile)
+                        if not validation.get("ok"):
+                            raise ValueError(validation.get("error") or "Vision model validation failed.")
+                        profiles[active_name]["vision_model"] = requested
+                        message = "Vision model set to " + requested + "."
+                        if not validation.get("model_verified", True):
+                            message += " The provider did not verify the model ID; a real vision request will confirm support."
+                    candidate = dict(vault)
+                    candidate["providers"] = profiles
+                    candidate["active_provider"] = active_name
+                    candidate["provider"] = profiles[active_name]
+                    save_vault(candidate, vault_session.get("passphrase"))
+                    vault.clear()
+                    vault.update(candidate)
+                    nexus_config.configure_byok(vault["provider"], profiles, active_name)
+                    print(message)
+                except Exception as exc:
+                    print("Could not update vision model: " + str(exc))
                 continue
             if line == "/provider":
                 current = vault.get("provider", {})
