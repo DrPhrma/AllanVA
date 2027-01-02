@@ -285,7 +285,7 @@ class Agent:
                     pass
         return "\n\n".join(blocks)
 
-    def ask(self, text: str) -> str:
+    def ask(self, text: str, on_delta=None) -> str:
         from datetime import datetime
         self.memory.add("user", text)
         self._refresh_summary()
@@ -305,7 +305,7 @@ class Agent:
         run_id = self.memory.create_agent_run(messages, metadata={
             "repair_attempts": {}, "repair_limit_reached": []
         })
-        return self._run_messages(messages, run_id)
+        return self._run_messages(messages, run_id, on_delta=on_delta)
 
     def resume(self, run_id: str) -> str:
         state = self.memory.load_agent_run(run_id)
@@ -358,7 +358,7 @@ class Agent:
         return self._run_messages(messages, run_id, metadata)
 
     def _run_messages(self, messages: list[dict], run_id: str,
-                      metadata: dict | None = None) -> str:
+                      metadata: dict | None = None, on_delta=None) -> str:
         state = dict(metadata or {})
         repair_attempts = dict(state.get("repair_attempts") or {})
         repair_limit_reached = set(state.get("repair_limit_reached") or [])
@@ -374,9 +374,15 @@ class Agent:
             )
             try:
                 request_messages = _fit_request_messages(messages, self.tools.definitions)
-                message = self.client.complete_message(
-                    request_messages, tools=self.tools.definitions
-                )
+                if on_delta is not None and hasattr(self.client, "_stream_message"):
+                    message = self.client.complete_message(
+                        request_messages, tools=self.tools.definitions,
+                        on_delta=on_delta,
+                    )
+                else:
+                    message = self.client.complete_message(
+                        request_messages, tools=self.tools.definitions
+                    )
             except Exception as exc:
                 self.memory.save_agent_run(
                     run_id, messages, status="failed",
