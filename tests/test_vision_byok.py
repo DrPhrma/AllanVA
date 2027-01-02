@@ -45,13 +45,26 @@ class VisionBYOKTests(unittest.TestCase):
         expected = {"ok": True, "message": {"content": "A bicycle."}}
         with patch("nexus.vision._encode", return_value="QUJDRA=="), \
              patch("nexus.config.get_active_byok_name", return_value="gemini"), \
+             patch("nexus.config.get_byok_config", return_value={
+                 "model": "text-model", "vision_model": "vision-model"
+             }), \
              patch("nexus.router.route_chat", return_value=expected) as route:
             answer = vision._ask("/private/photo.jpg", "Describe it.")
         self.assertEqual(answer, "A bicycle.")
         self.assertEqual(route.call_args.kwargs["provider"], "gemini")
+        self.assertEqual(route.call_args.kwargs["model"], "vision-model")
         self.assertFalse(route.call_args.kwargs["allow_fallback"])
         sent = route.call_args.args[0][0]["content"]
         self.assertEqual(sent[1]["image_url"]["url"], "data:image/jpeg;base64,QUJDRA==")
+
+    def test_byok_profile_preserves_optional_vision_model(self):
+        cleaned = router.config._clean_profile({
+            "base_url": "https://api.example.test/v1",
+            "model": "chat-model", "vision_model": "vision-model",
+            "api_key": "test-key", "kind": "openai_compat",
+        })
+        self.assertEqual(cleaned["model"], "chat-model")
+        self.assertEqual(cleaned["vision_model"], "vision-model")
 
     def test_vision_refuses_cloud_upload_without_active_profile(self):
         with patch("nexus.vision._encode", return_value="QUJDRA=="), \
