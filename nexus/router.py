@@ -197,7 +197,9 @@ def _post_json(url: str, payload: dict, headers: dict, timeout: int = 45) -> dic
             if retry_after is not None:
                 e.close()
                 time.sleep(retry_after)
-                continue            raw = e.read().decode("utf-8", errors="replace")
+                continue
+
+            raw = e.read().decode("utf-8", errors="replace")
             try:
                 detail = json.loads(raw)
                 if isinstance(detail, dict):
@@ -395,8 +397,10 @@ def _call_anthropic(cfg, messages, model, tools, temperature):
                 "type": "function",
                 "function": {
                     "name": block.get("name", ""),
-                    "arguments": json.dumps(block.get("input") or {}),                },
+                    "arguments": json.dumps(block.get("input") or {}),
+                },
             })
+
     out = {"role": "assistant", "content": "".join(text_parts)}
     if calls:
         out["tool_calls"] = calls
@@ -593,9 +597,11 @@ def embed_texts(texts: list[str], model: str, provider: str | None = None,
         response = _post_json(
             cfg["base_url"].rstrip("/") + "/embeddings",
             {"model": model, "input": clean},
-            headers,        )
+            headers,
+        )
         rows = response.get("data") or []
-        rows = sorted(rows, key=lambda item: int(item.get("index", 0)))        vectors = [row.get("embedding") for row in rows if isinstance(row, dict)]
+        rows = sorted(rows, key=lambda item: int(item.get("index", 0)))
+        vectors = [row.get("embedding") for row in rows if isinstance(row, dict)]
         usage = response.get("usage") or {}
         token_count = int(usage.get("total_tokens") or 0)
         estimated = not bool(token_count)
@@ -710,8 +716,8 @@ def stream_text(prompt: str, provider: str | None = None, model: str | None = No
     """Yield live provider text deltas from the selected BYOK profile.
 
     The legacy chunk_chars argument remains accepted for API compatibility.
-    Streaming is deliberately pinned to the selected profile and never silently
-    switches providers mid-response.
+    Streaming is pinned to the selected profile and never silently switches
+    providers mid-response.
     """
     del chunk_chars
     cfgs = provider_configs()
@@ -751,6 +757,8 @@ def stream_text(prompt: str, provider: str | None = None, model: str | None = No
                 method="POST",
             )
             for event in _stream_json_events(request):
+                if event.get("error"):
+                    raise RouterError("Provider stream error: " + str(event["error"])[:300])
                 usage = event.get("usage") or {}
                 if usage:
                     prompt_tokens = int(usage.get("prompt_tokens") or prompt_tokens)
@@ -758,7 +766,7 @@ def stream_text(prompt: str, provider: str | None = None, model: str | None = No
                 choices = event.get("choices") or []
                 if not choices:
                     continue
-                delta = (choices[0].get("delta") or {})
+                delta = choices[0].get("delta") or {}
                 value = delta.get("content")
                 if isinstance(value, str) and value:
                     chunks.append(value)
@@ -784,6 +792,9 @@ def stream_text(prompt: str, provider: str | None = None, model: str | None = No
             )
             for event in _stream_json_events(request):
                 event_type = event.get("type")
+                if event_type == "error" or event.get("error"):
+                    raise RouterError("Anthropic stream error: " +
+                                      str(event.get("error") or event)[:300])
                 usage = event.get("usage") or {}
                 if event_type == "message_start":
                     message_usage = (event.get("message") or {}).get("usage") or {}
@@ -795,6 +806,7 @@ def stream_text(prompt: str, provider: str | None = None, model: str | None = No
                 if isinstance(value, str) and value:
                     chunks.append(value)
                     yield value
+
         elif cfg["kind"] == "gemini":
             body = {"contents": [{"role": "user",
                                   "parts": [{"text": prompt_text}]}]}
@@ -811,6 +823,8 @@ def stream_text(prompt: str, provider: str | None = None, model: str | None = No
                 method="POST",
             )
             for event in _stream_json_events(request):
+                if event.get("error"):
+                    raise RouterError("Gemini stream error: " + str(event["error"])[:300])
                 usage = event.get("usageMetadata") or {}
                 prompt_tokens = int(usage.get("promptTokenCount") or prompt_tokens)
                 completion_tokens = int(
@@ -829,6 +843,9 @@ def stream_text(prompt: str, provider: str | None = None, model: str | None = No
             raise RouterError(
                 f"Streaming is not supported for provider kind '{cfg['kind']}'."
             )
+
+        if not chunks:
+            raise RouterError("Provider stream ended without text content.")
     except Exception as exc:
         record_usage(
             pname, use_model, prompt_tokens, completion_tokens,
