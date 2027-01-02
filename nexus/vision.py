@@ -43,7 +43,8 @@ class VisionError(Exception):
 def model():
     """Return the model selected in AllanVA's encrypted BYOK profile."""
     try:
-        return str(config.get_byok_config().get("model") or "")
+        profile = config.get_byok_config()
+        return str(profile.get("vision_model") or profile.get("model") or "")
     except Exception:
         return ""
 
@@ -99,6 +100,7 @@ def _ask(path, prompt):
              "image_url": {"url": "data:image/jpeg;base64," + b64}},
         ]}],
         provider=active,
+        model=model() or None,
         allow_fallback=False,
         temperature=0.2,
     )
