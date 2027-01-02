@@ -1,5 +1,5 @@
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from nexus import router, vision
 
@@ -67,7 +67,7 @@ class VisionBYOKTests(unittest.TestCase):
         self.assertEqual(cleaned["vision_model"], "vision-model")
 
     def test_photo_index_reanalyses_when_vision_model_changes(self):
-        db = unittest.mock.Mock()
+        db = Mock()
         db.execute.return_value.fetchall.return_value = [
             ("/photos/pic.jpg", 123, 456.0, "old-vision-model"),
         ]
