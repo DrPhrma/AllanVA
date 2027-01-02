@@ -132,7 +132,7 @@ def _history_terms(query: str, maximum: int = 12) -> list[str]:
 def _history_similarity_key(text: str) -> tuple[str, set[str]]:
     """Normalize a history excerpt for conservative local duplicate detection."""
     normalized = unicodedata.normalize("NFKC", str(text or "")).casefold()
-    tokens = re.findall(r"[^\\W_]+", normalized, flags=re.UNICODE)
+    tokens = re.findall(r"[^\W_]+", normalized, flags=re.UNICODE)
     return " ".join(tokens), set(tokens)
 
 
@@ -197,8 +197,7 @@ class Memory:
             provider TEXT NOT NULL,
             model TEXT NOT NULL,
             dimensions INTEGER NOT NULL,
-            vector_json TEXT NOT NULL,
-            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            vector_json TEXT NOT NULL,            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
             PRIMARY KEY(message_id, provider, model),
             FOREIGN KEY(message_id) REFERENCES messages(id) ON DELETE CASCADE)""")
         embedding_pk = [
@@ -397,8 +396,7 @@ class Memory:
             [{"id": message_id, "role": role, "content": content[:1800],
               "created_at": created}
              for message_id, role, content, created in rows],
-            bounded_limit,
-        )
+            bounded_limit,        )
 
     def set_embeddings(self, enabled: bool, model: str = "", provider: str = "") -> dict:
         """Opt in/out of remote embedding calls; disabled by default."""
@@ -597,8 +595,7 @@ class Memory:
                 (run_id, status, serialized, tool_json, metadata_json, _redact_secrets(str(last_error)[:500])),
             )
         else:
-            cur = self.db.execute(
-                "UPDATE agent_runs SET status=?,messages_json=?,current_tool_json=?,"
+            cur = self.db.execute(                "UPDATE agent_runs SET status=?,messages_json=?,current_tool_json=?,"
                 "metadata_json=?,last_error=?,updated_at=CURRENT_TIMESTAMP WHERE run_id=?",
                 (status, serialized, tool_json, metadata_json, _redact_secrets(str(last_error)[:500]), run_id),
             )
