@@ -1,9 +1,9 @@
-"""Photo understanding for NEXUS using a Groq vision model (cloud).
+"""Photo understanding through the user's active AllanVA BYOK vision model.
 
-Photos are sent to Groq ONLY after you run, in Termux:
-    python -m nexus.vision allow
-Each photo is shrunk first (ffmpeg), analysed once, and the result is
-cached in the NEXUS database, so searching later is instant and offline.
+Photos are sent to the selected provider ONLY after the user explicitly allows
+cloud photo analysis with: python -m nexus.vision allow
+Each photo is shrunk first (ffmpeg), analysed once, and the result is cached
+in the local NEXUS database, so searching later is instant and offline.
 
 Limits (say these honestly):
   * Tags come from an AI model: they can be wrong or incomplete.
@@ -21,10 +21,9 @@ import subprocess
 import tempfile
 import time
 
-from nexus import config, indexer, ocr, provider
+from nexus import config, indexer, ocr, provider, router
 
 CONSENT = os.path.expanduser("~/.nexus/vision_allowed")
-DEFAULT_MODEL = "qwen/qwen3.8-27b"
 IMG_EXT = (".jpg", ".jpeg", ".png", ".webp")
 MAX_PER_CALL = 15
 
@@ -42,16 +41,11 @@ class VisionError(Exception):
 
 
 def model():
+    """Return the model selected in AllanVA's encrypted BYOK profile."""
     try:
-        with open(config.ENV_FILE) as f:
-            for line in f:
-                if line.startswith("VISION_MODEL="):
-                    v = line.split("=", 1)[1].strip()
-                    if v:
-                        return v
-    except OSError:
-        pass
-    return DEFAULT_MODEL
+        return str(config.get_byok_config().get("model") or "")
+    except Exception:
+        return ""
 
 
 def allowed():
@@ -60,8 +54,8 @@ def allowed():
 
 def _no_permission():
     return {"needs_permission": (
-        "Photos would be sent to Groq (a cloud service) to be analysed. "
-        "That has not been allowed. Tell the user to run this in Termux, "
+        "Photos would be sent to the active AllanVA BYOK provider (a cloud service) "
+        "to be analysed. That has not been allowed. Tell the user to run this in Termux, "
         "outside NEXUS, and then ask again:  python -m nexus.vision allow")}
 
 
@@ -95,12 +89,28 @@ def _encode(path):
 
 def _ask(path, prompt):
     b64 = _encode(path)
-    msg = provider.chat([{"role": "user", "content": [
-        {"type": "text", "text": prompt},
-        {"type": "image_url",
-         "image_url": {"url": "data:image/jpeg;base64," + b64}}]}],
-        model=model())
-    return msg.get("content") or ""
+    active = config.get_active_byok_name()
+    if not active:
+        raise VisionError("No active AllanVA BYOK provider is configured.")
+    result = router.route_chat(
+        [{"role": "user", "content": [
+            {"type": "text", "text": prompt},
+            {"type": "image_url",
+             "image_url": {"url": "data:image/jpeg;base64," + b64}},
+        ]}],
+        provider=active,
+        allow_fallback=False,
+        temperature=0.2,
+    )
+    if not result.get("ok"):
+        attempts = result.get("attempts") or []
+        detail = "; ".join(str(item) for item in attempts[:2])
+        raise VisionError(detail or result.get("error") or "Vision provider request failed.")
+    message = result.get("message") or {}
+    answer = message.get("content")
+    if not isinstance(answer, str) or not answer.strip():
+        raise VisionError("The selected model did not return a text description.")
+    return answer
 
 
 def _parse(text):
@@ -160,7 +170,7 @@ def index_photos(limit=MAX_PER_CALL, name=None, progress=None):
             progress(done + failed + 1, min(limit, len(todo)), path)
         try:
             d = analyse(path)
-        except (provider.ProviderError, VisionError) as e:
+        except (provider.ProviderError, router.RouterError, VisionError) as e:
             first_err = first_err or str(e)[:200]
             failed += 1
             if failed >= 2:
@@ -242,7 +252,7 @@ def describe_photo(a):
     try:
         text = _ask(path, q + " Answer briefly. Only mention what you can "
                               "clearly see.")
-    except (provider.ProviderError, VisionError) as e:
+    except (provider.ProviderError, router.RouterError, VisionError) as e:
         return {"error": str(e)[:200]}
     return {"path": path, "answer": text.strip()[:1500],
             "note": "From a cloud vision model; it can be wrong. No "
@@ -282,15 +292,16 @@ SCHEMAS = [
              "mode": {"type": "string", "enum": ["all", "any"]},
              "limit": {"type": "integer"}}, ["words"]),
     _schema("index_photos",
-            "Analyse not-yet-analysed photos with a cloud vision model "
-            "so find_photos can search them. Uploads photos to Groq, so "
-            "it only works if the user allowed it. Does up to 15 per "
-            "call. Optional name filter.",
+            "Analyse not-yet-analysed photos with the active AllanVA BYOK "
+            "vision model so find_photos can search them. Photos are uploaded "
+            "to the selected provider only after explicit user consent. "
+            "Does up to 15 per call. Optional name filter.",
             {"limit": {"type": "integer"}, "name": {"type": "string"}}),
     _schema("describe_photo",
             "Ask a question about ONE photo (what is in it, what colour "
-            "is X). Uploads that photo to Groq; needs the user's "
-            "permission. Give name (with latest=true), number or path.",
+            "is X). Uploads that photo to the active BYOK provider and "
+            "requires explicit user permission. Give name (with latest=true), "
+            "number or path.",
             {"question": {"type": "string"},
              "name": {"type": "string"}, "latest": {"type": "boolean"},
              "number": {"type": "integer"}, "path": {"type": "string"}}),
@@ -312,7 +323,8 @@ def main():
     a = p.parse_args()
     if a.cmd == "allow":
         print("This lets NEXUS upload your photos (shrunk to 768 px) to "
-              "Groq, a cloud AI service, to describe them.\nOnly photos "
+              "the active AllanVA BYOK provider, a cloud AI service, to "
+              "describe them.\nOnly photos "
               "in the folders NEXUS indexes are used. Do not allow this "
               "if some photos are too private to leave your phone.")
         if input("Type yes to allow: ").strip().lower() == "yes":
@@ -328,7 +340,7 @@ def main():
     elif a.cmd == "status":
         db = connect()
         print("Uploads allowed :", "yes" if allowed() else "no")
-        print("Vision model    :", model())
+        print("Vision model    :", model() or "no active BYOK profile")
         print("Photos analysed : %d of %d" % (
             db.execute("SELECT COUNT(*) FROM photo_tags").fetchone()[0],
             len(_photos(db))))
