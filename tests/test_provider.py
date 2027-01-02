@@ -67,9 +67,9 @@ class ProviderRetryTests(unittest.TestCase):
         )
         with patch("allanva.provider.httpx.post", return_value=response):
             with patch("nexus.router.record_usage") as record:
-                provider().complete_message([
-                    {"role": "user", "content": "Please explain how this works."}
-                ])
+                provider().complete_message([{"role": "user", "content": "hi"}])
+        self.assertEqual(record.call_args.args[:5], ("byok", "test-model", 12, 8, 20))
+        self.assertTrue(record.call_args.args[6])
 
     def test_auth_failure_is_not_retried(self):
         url = "https://api.example.test/v1/chat/completions"
