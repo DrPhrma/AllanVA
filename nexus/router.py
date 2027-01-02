@@ -981,10 +981,7 @@ def stream_chat(messages: list[dict], provider: str | None = None,
     assert_usage_allowed(pname)
     use_model = model or cfg["model"]
     started = time.monotonic()
-    prompt_tokens = max(1, sum(
-        len(_content_text(item.get("content")).split())
-        for item in messages if item.get("role") in {"system", "user", "assistant", "tool"}
-    ))
+    prompt_tokens = max(1, (len(json.dumps(messages, ensure_ascii=False)) + 3) // 4)
     completion_tokens = 0
     text_parts = []
     calls = {}
@@ -1142,6 +1139,11 @@ def stream_chat(messages: list[dict], provider: str | None = None,
                         "Native provider returned non-object tool-call arguments. No tool was executed."
                     )
             message["tool_calls"] = assembled
+        if not completion_tokens:
+            completion_blob = "".join(text_parts) + "".join(
+                call["function"].get("arguments", "") for call in message.get("tool_calls", [])
+            )
+            completion_tokens = max(1, (len(completion_blob) + 3) // 4)
         record_usage(
             pname, use_model, prompt_tokens, completion_tokens,
             prompt_tokens + completion_tokens,
