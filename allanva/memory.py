@@ -129,6 +129,47 @@ def _history_terms(query: str, maximum: int = 12) -> list[str]:
             break
     return terms
 
+def _history_similarity_key(text: str) -> tuple[str, set[str]]:
+    """Normalize a history excerpt for conservative local duplicate detection."""
+    normalized = unicodedata.normalize("NFKC", str(text or "")).casefold()
+    tokens = re.findall(r"[^\\W_]+", normalized, flags=re.UNICODE)
+    return " ".join(tokens), set(tokens)
+
+
+def _deduplicate_history_rows(rows: list[dict], limit: int) -> list[dict]:
+    """Collapse exact and very-near duplicate excerpts without remote calls.
+
+    Near-duplicate matching is deliberately conservative and bounded to the
+    small result set returned by the history index.
+    """
+    selected = []
+    keys = []
+    for row in rows:
+        normalized, tokens = _history_similarity_key(row.get("content", ""))
+        if not normalized:
+            continue
+        duplicate = False
+        for previous_text, previous_tokens in keys:
+            if normalized == previous_text:
+                duplicate = True
+                break
+            if len(tokens) < 6 or len(previous_tokens) < 6:
+                continue
+            overlap = len(tokens & previous_tokens)
+            union = len(tokens | previous_tokens)
+            jaccard = overlap / union if union else 0.0
+            containment = overlap / min(len(tokens), len(previous_tokens))
+            if jaccard >= 0.84 or containment >= 0.94:
+                duplicate = True
+                break
+        if duplicate:
+            continue
+        selected.append(row)
+        keys.append((normalized, tokens))
+        if len(selected) >= limit:
+            break
+    return selected
+
 
 class Memory:
     def __init__(self):
@@ -197,8 +238,7 @@ class Memory:
         self.db.execute("""CREATE TABLE IF NOT EXISTS agent_runs (
             run_id TEXT PRIMARY KEY,
             status TEXT NOT NULL,
-            messages_json TEXT NOT NULL,
-            current_tool_json TEXT NOT NULL DEFAULT '',
+            messages_json TEXT NOT NULL,            current_tool_json TEXT NOT NULL DEFAULT '',
             metadata_json TEXT NOT NULL DEFAULT '{}',
             last_error TEXT NOT NULL DEFAULT '',
             created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -329,16 +369,18 @@ class Memory:
             match = " OR ".join('"' + term.replace('"', '""') + '"' for term in terms)
             try:
                 rows = self.db.execute(
-                    "SELECT m.role, m.content, m.created_at "
+                    "SELECT m.id, m.role, m.content, m.created_at "
                     "FROM message_fts JOIN messages m ON m.id = message_fts.rowid "
                     f"WHERE message_fts MATCH ? AND m.id < {newest} "
                     "ORDER BY bm25(message_fts), m.id DESC LIMIT ?",
                     (match, bounded_limit),
                 ).fetchall()
-                return [
-                    {"role": role, "content": content[:1800], "created_at": created}
-                    for role, content, created in rows
-                ]
+                return _deduplicate_history_rows(
+                    [{"id": message_id, "role": role, "content": content[:1800],
+                      "created_at": created}
+                     for message_id, role, content, created in rows],
+                    bounded_limit,
+                )
             except sqlite3.OperationalError:
                 # A damaged or incompatible FTS index must not disable chat memory.
                 self._fts_available = False
@@ -347,12 +389,16 @@ class Memory:
         params = [f"%{term.replace('%', '')}%" for term in terms]
         params.append(bounded_limit)
         rows = self.db.execute(
-            "SELECT role, content, created_at FROM messages "
+            "SELECT id, role, content, created_at FROM messages "
             f"WHERE id < {newest} AND ({clauses}) ORDER BY id DESC LIMIT ?",
             params,
         ).fetchall()
-        return [{"role": role, "content": content[:1800], "created_at": created}
-                for role, content, created in rows]
+        return _deduplicate_history_rows(
+            [{"id": message_id, "role": role, "content": content[:1800],
+              "created_at": created}
+             for message_id, role, content, created in rows],
+            bounded_limit,
+        )
 
     def set_embeddings(self, enabled: bool, model: str = "", provider: str = "") -> dict:
         """Opt in/out of remote embedding calls; disabled by default."""
@@ -397,8 +443,7 @@ class Memory:
         if provider and model:
             count = self.db.execute(
                 "SELECT COUNT(*) FROM message_embeddings WHERE provider=? AND model=?",
-                (provider, model),
-            ).fetchone()[0]
+                (provider, model),            ).fetchone()[0]
             cutoff = self.db.execute(
                 "SELECT id FROM messages ORDER BY id DESC LIMIT 1 OFFSET 23"
             ).fetchone()
@@ -598,48 +643,3 @@ class Memory:
         safe_details = _redact_secrets(json.dumps(details, ensure_ascii=False))
         self.db.execute(
             "INSERT INTO tool_audit(tool,outcome,details) VALUES(?,?,?)",
-            (tool, outcome, safe_details[:4000]),
-        )
-        self.db.commit()
-
-    def recent_tool_events(self, limit: int = 10) -> list[tuple]:
-        return self.db.execute(
-            "SELECT tool,outcome,created_at FROM tool_audit ORDER BY id DESC LIMIT ?",
-            (limit,),
-        ).fetchall()
-
-    def add_note(self, content: str) -> int:
-        clean = str(content or "").strip()
-        if not clean or len(clean) > 2000:
-            raise ValueError("A memory note must contain 1 to 2000 characters.")
-        if _contains_secret(clean):
-            raise ValueError("Memory notes cannot contain API keys, passwords or tokens.")
-        normalized = " ".join(unicodedata.normalize("NFKC", clean).casefold().split())
-        for note_id, existing in self.db.execute("SELECT id,content FROM saved_notes"):
-            previous = " ".join(unicodedata.normalize("NFKC", existing).casefold().split())
-            if previous == normalized:
-                raise ValueError("An equivalent memory note already exists as #" + str(note_id) + ".")
-        cursor = self.db.execute("INSERT INTO saved_notes(content) VALUES(?)", (clean,))
-        self.db.commit()
-        return int(cursor.lastrowid)
-
-    def saved_notes(self, limit: int = 30) -> list[tuple]:
-        return self.db.execute(
-            "SELECT id,content,created_at FROM saved_notes ORDER BY id DESC LIMIT ?",
-            (limit,),
-        ).fetchall()
-
-    def delete_note(self, note_id: int) -> bool:
-        cursor = self.db.execute("DELETE FROM saved_notes WHERE id=?", (note_id,))
-        self.db.commit()
-        return cursor.rowcount > 0
-
-    def clear(self):
-        self.db.execute("DELETE FROM messages")
-        self.db.execute("DELETE FROM message_embeddings")
-        self.db.execute("DELETE FROM agent_runs")
-        self.db.execute("DELETE FROM conversation_summary")
-        self.db.commit()
-
-    def close(self):
-        self.db.close()
