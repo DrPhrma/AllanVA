@@ -147,6 +147,34 @@ class MemoryNotesTests(unittest.TestCase):
             self.memory.add_note("project architecture uses sqlite")
         self.assertEqual(len(self.memory.saved_notes()), 1)
 
+    def test_history_search_collapses_exact_duplicate_excerpts(self):
+        repeated = "The assistant should preserve local project settings across sessions."
+        self.memory.add("user", repeated)
+        self.memory.add("assistant", repeated)
+        self.memory.add("user", "Current question about unrelated school subjects.")
+        found = self.memory.search_history("assistant preserve local project settings", limit=8)
+        matches = [row for row in found if row["content"] == repeated]
+        self.assertEqual(len(matches), 1)
+        self.assertIn("id", matches[0])
+
+    def test_history_search_collapses_near_duplicates_but_keeps_distinct_results(self):
+        self.memory.add(
+            "user",
+            "The assistant should preserve local project settings across separate sessions reliably."
+        )
+        self.memory.add(
+            "assistant",
+            "The assistant should preserve local project settings across separate sessions reliably!"
+        )
+        self.memory.add(
+            "user",
+            "The assistant should preserve local project settings and verify encrypted backups independently."
+        )
+        self.memory.add("user", "Current unrelated question.")
+        found = self.memory.search_history("assistant preserve local project settings", limit=8)
+        self.assertLessEqual(len(found), 2)
+        self.assertTrue(any("encrypted backups" in row["content"] for row in found))
+
 
 if __name__ == "__main__":
     unittest.main()
