@@ -28,7 +28,7 @@ printf 'Repository: %s\n\n' "$ROOT"
 if command -v python >/dev/null 2>&1; then
     PYTHON_VERSION="$(python -c 'import sys; print("%d.%d" % sys.version_info[:2])' 2>/dev/null || true)"
     case "$PYTHON_VERSION" in
-        3.11|3.12|3.13) pass "Python $PYTHON_VERSION" ;;
+        3.11|3.12|3.13|3.14) pass "Python $PYTHON_VERSION" ;;
         *) fail "Python 3.11+ expected, found ${PYTHON_VERSION:-unknown}" ;;
     esac
 else
