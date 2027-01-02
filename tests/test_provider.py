@@ -3,7 +3,7 @@ from unittest.mock import patch
 
 import httpx
 
-from allanva.provider import OpenAICompatible, ProviderError
+from allanva.provider import NativeBYOK, OpenAICompatible, ProviderError
 
 
 def provider():
@@ -29,6 +29,47 @@ class ProviderRetryTests(unittest.TestCase):
         self.assertEqual(result["content"], "ok")
         self.assertEqual(post.call_count, 2)
         sleep.assert_called_once_with(0.0)
+
+    def test_native_provider_client_uses_selected_nexus_profile(self):
+        client = NativeBYOK({
+            "kind": "anthropic", "model": "claude-test",
+            "api_key": "not-a-real-key",
+        })
+        with patch("nexus.config.get_active_byok_name", return_value="claude"), \
+             patch("nexus.router.route_chat", return_value={
+                 "ok": True, "message": {"role": "assistant", "content": "native"}
+             }) as route:
+            result = client.complete_message([{"role": "user", "content": "hi"}], tools=[])
+        self.assertEqual(result["content"], "native")
+        self.assertEqual(route.call_args.kwargs["provider"], "claude")
+        self.assertFalse(route.call_args.kwargs["allow_fallback"])
+
+    def test_daily_token_cap_blocks_compatible_request_before_network_call(self):
+        from nexus.router import RouterError
+        client = provider()
+        with patch("nexus.config.get_active_byok_name", return_value="groq"), \
+             patch("nexus.router.assert_usage_allowed",
+                   side_effect=RouterError("Daily token limit reached for profile 'groq'")), \
+             patch("allanva.provider.httpx.post") as post:
+            with self.assertRaisesRegex(ProviderError, "Daily token limit reached"):
+                client.complete_message([{"role": "user", "content": "hi"}])
+        post.assert_not_called()
+
+    def test_records_token_usage_after_successful_compatible_call(self):
+        url = "https://api.example.test/v1/chat/completions"
+        response = httpx.Response(
+            200,
+            json={
+                "choices": [{"message": {"role": "assistant", "content": "ok"}}],
+                "usage": {"prompt_tokens": 12, "completion_tokens": 8, "total_tokens": 20},
+            },
+            request=httpx.Request("POST", url),
+        )
+        with patch("allanva.provider.httpx.post", return_value=response):
+            with patch("nexus.router.record_usage") as record:
+                provider().complete_message([{"role": "user", "content": "hi"}])
+        self.assertEqual(record.call_args.args[:5], ("byok", "test-model", 12, 8, 20))
+        self.assertTrue(record.call_args.args[6])
 
     def test_auth_failure_is_not_retried(self):
         url = "https://api.example.test/v1/chat/completions"
@@ -86,14 +127,63 @@ class ProviderRetryTests(unittest.TestCase):
                     tools=[{"type": "function", "function": {"name": "x"}}])
         self.assertEqual(post.call_count, 1)
 
-    def test_http_endpoint_is_rejected(self):
+    def test_http_413_returns_specific_payload_limit_error_without_retry(self):
+        url = "https://api.example.test/v1/chat/completions"
+        response = httpx.Response(
+            413, json={"error": {"message": "Request body too large"}},
+            request=httpx.Request("POST", url),
+        )
+        with patch("allanva.provider.httpx.post", return_value=response) as post:
+            with self.assertRaisesRegex(ProviderError, "payload is too large.*HTTP 413"):
+                provider().complete_message([{"role": "user", "content": "hi"}])
+        self.assertEqual(post.call_count, 1)
+    def test_remote_http_endpoint_is_rejected(self):
         with self.assertRaisesRegex(ProviderError, "HTTPS"):
             OpenAICompatible({
-                "base_url": "http://localhost:11434/v1",
-                "model": "local",
+                "base_url": "http://api.example.test/v1",
+                "model": "remote",
                 "api_key": "test",
             })
 
+    def test_local_loopback_provider_can_omit_api_key(self):
+        client = OpenAICompatible({
+            "base_url": "http://127.0.0.1:11434/v1",
+            "model": "llama3.2:3b",
+            "api_key": "",
+        })
+        self.assertTrue(client.loopback)
+        url = "http://127.0.0.1:11434/v1/chat/completions"
+        response = httpx.Response(
+            200, json={"choices": [{"message": {"role": "assistant", "content": "local"}}]},
+            request=httpx.Request("POST", url),
+        )
+        with patch("allanva.provider.httpx.post", return_value=response) as post:
+            result = client.complete_message([{"role": "user", "content": "hi"}])
+        self.assertEqual(result["content"], "local")
+        self.assertNotIn("Authorization", post.call_args.kwargs["headers"])
+
+
+    def test_estimates_usage_when_non_streaming_provider_omits_metadata(self):
+        url = "https://api.example.test/v1/chat/completions"
+        response = httpx.Response(
+            200,
+            json={"choices": [{"message": {
+                "role": "assistant",
+                "content": "A useful response with enough text to estimate.",
+            }}]},
+            request=httpx.Request("POST", url),
+        )
+        with patch("allanva.provider.httpx.post", return_value=response):
+            with patch("nexus.router.record_usage") as record:
+                provider().complete_message([
+                    {"role": "user", "content": "Please explain how this works."}
+                ])
+        self.assertGreater(record.call_args.args[2], 0)
+        self.assertGreater(record.call_args.args[3], 0)
+        self.assertEqual(
+            record.call_args.args[4],
+            record.call_args.args[2] + record.call_args.args[3],
+        )
 
 if __name__ == "__main__":
     unittest.main()

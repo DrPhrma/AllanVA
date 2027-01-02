@@ -19,6 +19,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import tempfile
 
@@ -33,6 +34,51 @@ class OCRError(Exception):
     pass
 
 
+def _terminate_process_group(proc):
+    """Stop an OCR subprocess and all children it may have started."""
+    if proc.poll() is not None:
+        return
+    try:
+        if os.name == "posix":
+            os.killpg(proc.pid, signal.SIGTERM)
+        else:
+            proc.terminate()
+    except ProcessLookupError:
+        pass
+    try:
+        proc.communicate(timeout=2)
+        return
+    except subprocess.TimeoutExpired:
+        pass
+    try:
+        if os.name == "posix":
+            os.killpg(proc.pid, signal.SIGKILL)
+        else:
+            proc.kill()
+    except ProcessLookupError:
+        pass
+    proc.communicate()
+
+
+def _run_process(cmd, timeout, text=True):
+    """Run an OCR helper with timeout and Ctrl+C process-tree cleanup."""
+    proc = subprocess.Popen(
+        cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        text=text, errors="replace" if text else None,
+        start_new_session=(os.name == "posix"),
+    )
+    try:
+        stdout, stderr = proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired as exc:
+        _terminate_process_group(proc)
+        raise subprocess.TimeoutExpired(cmd, timeout, output=exc.output,
+                                         stderr=exc.stderr)
+    except KeyboardInterrupt:
+        _terminate_process_group(proc)
+        raise
+    return subprocess.CompletedProcess(cmd, proc.returncode, stdout, stderr)
+
+
 def _need(tool):
     if not shutil.which(tool):
         raise OCRError("%s is not installed (Termux: pkg install "
@@ -41,8 +87,7 @@ def _need(tool):
 
 def available_languages():
     _need("tesseract")
-    r = subprocess.run(["tesseract", "--list-langs"], capture_output=True,
-                       text=True, timeout=30)
+    r = _run_process(["tesseract", "--list-langs"], timeout=30)
     out = (r.stdout + "\n" + r.stderr).splitlines()
     return [l.strip() for l in out
             if l.strip() and not l.startswith("List of")]
@@ -60,8 +105,7 @@ def _run_tsv(image, lang, psm):
     cmd = ["tesseract", image, "stdout", "-l", lang, "--psm", str(psm),
            "tsv"]
     try:
-        r = subprocess.run(cmd, capture_output=True, text=True,
-                           errors="replace", timeout=TIMEOUT)
+        r = _run_process(cmd, timeout=TIMEOUT)
     except subprocess.TimeoutExpired:
         raise OCRError("OCR timed out after %d s" % TIMEOUT)
     if r.returncode != 0:
@@ -151,10 +195,10 @@ def ocr_image(path, lang="eng", psm=3, min_conf=0):
 
 def _render_pdf(path, first, last, dpi, tmp):
     _need("pdftoppm")
-    r = subprocess.run(
+    r = _run_process(
         ["pdftoppm", "-r", str(dpi), "-f", str(first), "-l", str(last),
          "-png", path, os.path.join(tmp, "p")],
-        capture_output=True, text=True, errors="replace", timeout=300)
+        timeout=300)
     if r.returncode != 0:
         err = (r.stderr or "").lower()
         if "password" in err or "encrypt" in err:
@@ -330,10 +374,10 @@ def _shrunk(path, max_side=2000):
     with tempfile.TemporaryDirectory() as tmp:
         out = os.path.join(tmp, "s.png")
         try:
-            r = subprocess.run(
+            r = _run_process(
                 ["ffmpeg", "-v", "error", "-y", "-i", path, "-vf",
                  "scale=w='min(%d,iw)':h=-2" % max_side, "-frames:v", "1",
-                 out], capture_output=True, timeout=60)
+                 out], timeout=60, text=False)
             ok = r.returncode == 0 and os.path.isfile(out)
         except Exception:
             ok = False

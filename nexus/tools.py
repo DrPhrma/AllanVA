@@ -380,3 +380,35 @@ try:
     TOOLS.update(_nexus_connectivity.TOOLS)
 except Exception:
     pass
+
+# ALLANVA_ALLOWLISTED_BROWSER_AUTOMATION
+try:
+    from nexus import browser as _nexus_browser
+    SCHEMAS.extend(_nexus_browser.SCHEMAS)
+    TOOLS.update(_nexus_browser.TOOLS)
+except Exception as _browser_error:
+    print("Browser automation registration failed:", _browser_error)
+
+# ALLANVA_LOCAL_REMINDERS
+try:
+    from nexus import reminders as _nexus_reminders
+    SCHEMAS.extend(_nexus_reminders.SCHEMAS)
+    TOOLS.update(_nexus_reminders.TOOLS)
+except Exception as _reminders_error:
+    print("Local reminders registration failed:", _reminders_error)
+
+# ALLANVA_SAFE_RESUMABLE_DOCUMENT_DOWNLOADS
+try:
+    from nexus import downloads as _nexus_downloads
+    SCHEMAS.extend(_nexus_downloads.SCHEMAS)
+    TOOLS.update(_nexus_downloads.TOOLS)
+except Exception as _downloads_error:
+    print("Document download registration failed:", _downloads_error)
+
+# ALLANVA_USER_REVIEWED_EMAIL_DRAFTS
+try:
+    from nexus import communications as _nexus_communications
+    SCHEMAS.extend(_nexus_communications.SCHEMAS)
+    TOOLS.update(_nexus_communications.TOOLS)
+except Exception as _communications_error:
+    print("Email draft registration failed:", _communications_error)

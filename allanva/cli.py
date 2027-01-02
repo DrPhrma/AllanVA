@@ -1,8 +1,10 @@
 """Termux command-line interface for AllanVA."""
 from __future__ import annotations
 import getpass
+import ipaddress
 import json
 import re
+import shlex
 import httpx
 from urllib.parse import urlparse
 from .security import load_vault, save_vault
@@ -13,7 +15,15 @@ from nexus import config as nexus_config
 
 def valid_base_url(value: str) -> bool:
     parsed = urlparse(value)
-    return parsed.scheme == "https" and bool(parsed.netloc) and not parsed.username and not parsed.password
+    host = (parsed.hostname or "").lower()
+    try:
+        loopback = host == "localhost" or ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        loopback = False
+    return (
+        bool(parsed.netloc) and not parsed.username and not parsed.password
+        and (parsed.scheme == "https" or (parsed.scheme == "http" and loopback))
+    )
 
 def provider_slug(label: str) -> str:
     slug = re.sub(r"[^a-z0-9_-]+", "_", (label or "").strip().lower()).strip("_")
@@ -39,14 +49,17 @@ def active_provider_name(vault: dict, profiles: dict | None = None) -> str:
     return requested if requested in available else next(iter(available), "")
 
 PROVIDER_CHOICES = [
-    ("OpenAI", "https://api.openai.com/v1"),
-    ("Groq", "https://api.groq.com/openai/v1"),
-    ("OpenRouter", "https://openrouter.ai/api/v1"),
-    ("Google Gemini", "https://generativelanguage.googleapis.com/v1beta/openai"),
-    ("DeepSeek", "https://api.deepseek.com/v1"),
-    ("Together AI", "https://api.together.xyz/v1"),
-    ("Cerebras", "https://api.cerebras.ai/v1"),
-    ("Custom OpenAI-compatible provider", None),
+    ("OpenAI", "https://api.openai.com/v1", "openai_compat"),
+    ("Groq", "https://api.groq.com/openai/v1", "openai_compat"),
+    ("OpenRouter", "https://openrouter.ai/api/v1", "openai_compat"),
+    ("Gemini (OpenAI-compatible)", "https://generativelanguage.googleapis.com/v1beta/openai", "openai_compat"),
+    ("Gemini (native API)", "https://generativelanguage.googleapis.com/v1beta", "gemini"),
+    ("Anthropic Claude (native API)", "https://api.anthropic.com/v1", "anthropic"),
+    ("Local Ollama (localhost)", "http://127.0.0.1:11434/v1", "openai_compat"),
+    ("DeepSeek", "https://api.deepseek.com/v1", "openai_compat"),
+    ("Together AI", "https://api.together.xyz/v1", "openai_compat"),
+    ("Cerebras", "https://api.cerebras.ai/v1", "openai_compat"),
+    ("Custom OpenAI-compatible provider", None, "openai_compat"),
 ]
 
 
@@ -82,6 +95,68 @@ def discover_models(base_url: str, api_key: str) -> list[str]:
         return []
 
 
+def validate_provider_profile(profile: dict) -> dict:
+    """Validate credentials and selected model through the provider's model-list API."""
+    if not isinstance(profile, dict):
+        return {"ok": False, "error": "Provider profile is invalid."}
+    base = str(profile.get("base_url") or "").rstrip("/")
+    key = str(profile.get("api_key") or "")
+    model = str(profile.get("model") or "").strip()
+    kind = str(profile.get("kind") or "openai_compat").lower()
+    if not valid_base_url(base) or not model:
+        return {"ok": False, "error": "Provider endpoint or model is invalid."}
+    headers = {}
+    if kind == "anthropic":
+        headers = {"x-api-key": key, "anthropic-version": "2023-06-01"}
+        url = base + "/models"
+    elif kind == "gemini":
+        headers = {"x-goog-api-key": key}
+        url = base + "/models"
+    else:
+        if key:
+            headers["Authorization"] = "Bearer " + key
+        url = base + "/models"
+    try:
+        response = httpx.get(
+            url, headers=headers, timeout=httpx.Timeout(15.0, connect=8.0),
+            follow_redirects=False,
+        )
+    except httpx.HTTPError as exc:
+        return {"ok": False, "error": "Provider validation request failed: " + type(exc).__name__}
+    if response.status_code in (401, 403):
+        return {"ok": False, "authenticated": False,
+                "error": "Provider rejected this key or account access."}
+    if response.status_code in (404, 405):
+        return {"ok": True, "authenticated": None, "model_verified": False,
+                "status": "model_listing_unsupported",
+                "note": "The provider does not expose a compatible model-list endpoint. The model must be verified by a real request."}
+    if response.status_code >= 400:
+        return {"ok": False, "error": f"Provider returned HTTP {response.status_code}."}
+    try:
+        data = response.json()
+    except ValueError:
+        return {"ok": False, "error": "Provider returned malformed model-list data."}
+    rows = data.get("models", []) if kind == "gemini" else data.get("data", [])
+    ids = set()
+    for row in rows if isinstance(rows, list) else []:
+        if not isinstance(row, dict):
+            continue
+        identifier = row.get("name") if kind == "gemini" else row.get("id")
+        if isinstance(identifier, str) and identifier.strip():
+            identifier = identifier.strip()
+            if identifier.startswith("models/"):
+                identifier = identifier[len("models/"):]
+            ids.add(identifier)
+    if ids:
+        found = model in ids
+        return {"ok": found, "authenticated": True, "model_verified": found,
+                "model": model, "available_model_count": len(ids),
+                "error": None if found else "The selected model was not listed for this account."}
+    return {"ok": True, "authenticated": True, "model_verified": False,
+            "status": "model_unverified",
+            "note": "The key was accepted, but the provider returned no model IDs."}
+
+
 def recommended_model(models: list[str]) -> str:
     """Choose a sensible general-purpose default, never an embedding/audio model."""
     if not models:
@@ -108,14 +183,14 @@ def recommended_model(models: list[str]) -> str:
 def setup(vault: dict, passphrase: str) -> bool:
     print("\nLet's connect AllanVA to your AI account.")
     print("Choose where you got your API key. You only need to paste the key.")
-    for index, (label, _) in enumerate(PROVIDER_CHOICES, 1):
+    for index, (label, _, _) in enumerate(PROVIDER_CHOICES, 1):
         print(f"  {index}. {label}")
     try:
         choice = input("Choose a provider number: ").strip()
         if not choice.isdigit() or not 1 <= int(choice) <= len(PROVIDER_CHOICES):
             print("Please choose one of the numbers shown.")
             return False
-        provider, preset_url = PROVIDER_CHOICES[int(choice) - 1]
+        provider, preset_url, kind = PROVIDER_CHOICES[int(choice) - 1]
         if preset_url:
             base = preset_url
         else:
@@ -124,14 +199,18 @@ def setup(vault: dict, passphrase: str) -> bool:
         if not valid_base_url(base):
             print("That address is not valid. Please use the HTTPS address from your provider.")
             return False
-        key = getpass.getpass("Paste your API key (it will stay hidden): ").strip()
-        if not key:
+        local_endpoint = urlparse(base).scheme == "http" and valid_base_url(base)
+        key = getpass.getpass(
+            "Local endpoint API key (press Enter if not required): " if local_endpoint
+            else "Paste your API key (it will stay hidden): "
+        ).strip()
+        if not key and not local_endpoint:
             print("No API key entered. Nothing was changed.")
             return False
 
         print("\nChecking the key and finding available AI models...")
         try:
-            models = discover_models(base, key)
+            models = discover_models(base, key) if kind == "openai_compat" else []
         except ProviderSetupError as exc:
             print(str(exc))
             return False
@@ -155,14 +234,19 @@ def setup(vault: dict, passphrase: str) -> bool:
                 print("Please choose a listed number.")
                 return False
         else:
-            print("AllanVA couldn't list models automatically. This can happen with some providers.")
+            if kind == "anthropic":
+                print("Claude native API selected. Enter the exact model ID enabled for your Anthropic account.")
+            elif kind == "gemini":
+                print("Gemini native API selected. Enter the exact model ID enabled for your Google AI account.")
+            else:
+                print("AllanVA couldn't list models automatically. This can happen with some providers.")
             model = input("Enter the model name shown in your provider account: ").strip()
             if not model:
                 print("No model selected. Nothing was changed.")
                 return False
 
         candidate = dict(vault)
-        profile = {"label": provider, "base_url": base, "model": model, "api_key": key}
+        profile = {"label": provider, "base_url": base, "model": model, "api_key": key, "kind": kind}
         profiles = provider_profiles(candidate)
         slug = provider_slug(provider)
         profiles[slug] = profile
@@ -230,7 +314,7 @@ def main():
             if line == "/exit":
                 break
             if line == "/help":
-                print("/setup  change BYOK provider or keys\n/provider  list saved BYOK profiles\n/provider switch LABEL  switch active encrypted profile\n/status  show runtime and registered capability status\n/doctor  run local diagnostics\n/security  scan AllanVA source and vault permissions for security issues\n/brief  show device and project briefing\n/search QUERY  search the web with Tavily\n/plan TASK  generate a task plan\n/tools  list available AI tools and permission levels\n/project  ask AllanVA to inspect the current workspace project\n/check OPERATION  run a fixed workspace check (python_version, git_status, git_diff_stat, git_log, python_compile, python_tests)\n/audit  show recent tool execution events\n/workspace  show scoped workspace\n/memory  list saved notes\n/remember TEXT  save a memory note\n/forget ID  delete a memory note\n/clear  clear local conversation history\n/exit  quit")
+                print("/setup  change BYOK provider or keys\n/provider  list saved BYOK profiles\n/provider validate  check active key and model access without sending a chat prompt\n/provider switch LABEL  switch active encrypted profile\n/provider limit TOKENS  set daily token cap for active profile (0 = unlimited)\n/vision model [MODEL_ID|reset]  choose a separate vision model for the active BYOK profile\n/usage  show token usage and active daily limit\n/runs  list saved agent runs\n/resume RUN_ID  safely continue a saved run without repeating uncertain actions\n/remind list | add TITLE | ISO8601 | delete ID | dispatch | export [PATH]  manage local reminders and export calendar events\n/browser status | allow DOMAIN | remove DOMAIN  configure explicit browser domain allow-list\n/status  show runtime and registered capability status\n/doctor  run local diagnostics\n/security  scan AllanVA source and vault permissions for security issues\n/brief  show device and project briefing\n/search QUERY  search the web with Tavily\n/plan TASK  generate a task plan\n/tools  list available AI tools and permission levels\n/project  ask AllanVA to inspect the current workspace project\n/check OPERATION  run a fixed workspace check (python_version, git_status, git_diff_stat, git_log, python_compile, python_tests)\n/audit  show recent tool execution events\n/workspace  show scoped workspace\n/memory  list saved notes\n/memory embeddings status | on MODEL_ID | backfill [COUNT] | off  manage optional semantic memory (off by default)\n/remember TEXT  save a memory note\n/forget ID  delete a memory note\n/clear  clear local conversation history\n/exit  quit")
                 continue
             if line == "/project":
                 try:
@@ -248,13 +332,102 @@ def main():
                 for item in agent.tools.descriptions:
                     print(f"{item['name']} | risk={item['risk']} | approval={item['approval']}")
                 continue
+            if line == "/vision model":
+                current = vault.get("provider", {})
+                print("Vision model: " + str(current.get("vision_model") or current.get("model") or "not configured"))
+                print("The main chat model is used when no separate vision model is set.")
+                continue
+            if line.startswith("/vision model "):
+                requested = line[len("/vision model "):].strip()
+                try:
+                    profiles = {
+                        name: dict(profile)
+                        for name, profile in provider_profiles(vault).items()
+                    }
+                    active_name = active_provider_name(vault, profiles)
+                    if not active_name:
+                        raise ValueError("No active BYOK profile is configured.")
+                    if requested.lower() == "reset":
+                        profiles[active_name]["vision_model"] = ""
+                        message = "Vision model reset to the main chat model."
+                    else:
+                        candidate_profile = dict(profiles[active_name])
+                        candidate_profile["model"] = requested
+                        validation = validate_provider_profile(candidate_profile)
+                        if not validation.get("ok"):
+                            raise ValueError(validation.get("error") or "Vision model validation failed.")
+                        profiles[active_name]["vision_model"] = requested
+                        message = "Vision model set to " + requested + "."
+                        if not validation.get("model_verified", True):
+                            message += " The provider did not verify the model ID; a real vision request will confirm support."
+                    candidate = dict(vault)
+                    candidate["providers"] = profiles
+                    candidate["active_provider"] = active_name
+                    candidate["provider"] = profiles[active_name]
+                    save_vault(candidate, vault_session.get("passphrase"))
+                    vault.clear()
+                    vault.update(candidate)
+                    nexus_config.configure_byok(vault["provider"], profiles, active_name)
+                    print(message)
+                except Exception as exc:
+                    print("Could not update vision model: " + str(exc))
+                continue
             if line == "/provider":
                 current = vault.get("provider", {})
                 active = active_provider_name(vault)
                 available = ", ".join(sorted(provider_profiles(vault)))
                 print(f"Active: {active or 'none'} | Model: {current.get('model', 'unknown')} | Endpoint: {current.get('base_url', 'unknown')}")
                 print("Saved BYOK profiles: " + (available or "none"))
+                print("Daily token limit: " + str(current.get("daily_token_limit", 0) or "unlimited"))
                 print("API keys remain encrypted and hidden. Add another profile with /setup.")
+                continue
+            if line == "/provider validate":
+                try:
+                    current = vault.get("provider", {})
+                    print(json.dumps(validate_provider_profile(current), indent=2, ensure_ascii=False))
+                except Exception as exc:
+                    print("Provider validation error: " + str(exc))
+                continue
+            if line.startswith("/provider limit "):
+                raw_limit = line[len("/provider limit "):].strip()
+                try:
+                    if not raw_limit.isdigit():
+                        raise ValueError("Use a whole number of tokens. Use 0 for unlimited.")
+                    limit = int(raw_limit)
+                    if not 0 <= limit <= 10_000_000:
+                        raise ValueError("Limit must be between 0 and 10000000 tokens.")
+                    profiles = {
+                        name: dict(profile)
+                        for name, profile in provider_profiles(vault).items()
+                    }
+                    active = active_provider_name(vault, profiles)
+                    if not active:
+                        raise ValueError("No active provider profile is configured.")
+                    profiles[active]["daily_token_limit"] = limit
+                    candidate = dict(vault)
+                    candidate["providers"] = profiles
+                    candidate["active_provider"] = active
+                    candidate["provider"] = profiles[active]
+                    save_vault(candidate, vault_session.get("passphrase"))
+                    vault.clear()
+                    vault.update(candidate)
+                    nexus_config.configure_byok(vault["provider"], profiles, active)
+                    agent = Agent(vault["provider"], memory, approval_callback=approve_action)
+                    print("Daily token limit set to " + (f"{limit:,}" if limit else "unlimited") + ".")
+                except Exception as exc:
+                    print("Could not update provider limit: " + str(exc))
+                continue
+            if line == "/usage":
+                try:
+                    from nexus import router as nexus_router
+                    active = active_provider_name(vault)
+                    print(json.dumps({
+                        "active_profile": active,
+                        "today": nexus_router.usage_limit_status(active),
+                        "all_time": nexus_router.usage_summary(10),
+                    }, indent=2, ensure_ascii=False))
+                except Exception as exc:
+                    print("Usage report error: " + str(exc))
                 continue
             if line.startswith("/provider switch "):
                 target_label = line[len("/provider switch "):].strip()
@@ -276,6 +449,76 @@ def main():
                         print("Active BYOK provider switched to " + target + ".")
                 except Exception as exc:
                     print(f"Provider switch failed: {exc}")
+                continue
+            if line == "/runs":
+                print(json.dumps(memory.list_agent_runs(), indent=2, ensure_ascii=False))
+                continue
+            if line.startswith("/resume "):
+                run_id = line[len("/resume "):].strip()
+                if not run_id or len(run_id) > 32:
+                    print("Usage: /resume RUN_ID")
+                else:
+                    try:
+                        print("\\nAllanVA > " + agent.resume(run_id))
+                    except Exception as exc:
+                        print("Resume error: " + str(exc))
+                continue
+            if line.startswith("/remind export"):
+                parts = line.split(maxsplit=2)
+                from nexus.reminders import export_reminders_ics
+                try:
+                    result = export_reminders_ics(parts[2] if len(parts) > 2 else None)
+                    print(json.dumps(result, indent=2))
+                except Exception as exc:
+                    print("Reminder export error: " + str(exc))
+                continue
+            if line.startswith("/remind"):
+                try:
+                    from nexus import reminders as reminder_tools
+                    if line == "/remind" or line == "/remind list":
+                        print(json.dumps(reminder_tools.list_reminders(), indent=2, ensure_ascii=False))
+                    elif line.startswith("/remind add "):
+                        payload = line[len("/remind add "):]
+                        if "|" not in payload:
+                            print('Usage: /remind add "Title" | 2027-01-02T09:00:00+05:30')
+                        else:
+                            raw_title, due_at = payload.split("|", 1)
+                            title_parts = shlex.split(raw_title.strip())
+                            title = " ".join(title_parts)
+                            created = reminder_tools.add_reminder(title, due_at.strip())
+                            created["scheduler"] = reminder_tools.schedule_reminders()
+                            created["delivery_note"] = "Best-effort Android JobScheduler polling every 15 minutes, not an exact alarm."
+                            print(json.dumps(created, indent=2, ensure_ascii=False))
+                    elif line.startswith("/remind delete "):
+                        reminder_id = int(line[len("/remind delete "):].strip())
+                        result = reminder_tools.delete_reminder(reminder_id)
+                        if result.get("ok"):
+                            result["scheduler"] = (reminder_tools.schedule_reminders()
+                                if reminder_tools.list_reminders(1)["count"]
+                                else reminder_tools.cancel_reminder_schedule())
+                        print(json.dumps(result, indent=2, ensure_ascii=False))
+                    elif line == "/remind dispatch":
+                        print(json.dumps(reminder_tools.dispatch_due(), indent=2, ensure_ascii=False))
+                    else:
+                        print('Usage: /remind list | add "Title" | ISO8601 | delete ID | dispatch')
+                except Exception as exc:
+                    print("Reminder error: " + str(exc))
+                continue
+            if line.startswith("/browser"):
+                parts = line.split()
+                try:
+                    from nexus import browser as browser_tools
+                    if len(parts) == 1 or (len(parts) > 1 and parts[1] == "status"):
+                        print(json.dumps(browser_tools.browser_status(), indent=2, ensure_ascii=False))
+                    elif len(parts) == 3 and parts[1] == "allow":
+                        print(json.dumps(browser_tools.update_allowlist(parts[2], True), indent=2, ensure_ascii=False))
+                        print("Only this exact HTTPS hostname is allowed. Subresources on other hosts will be blocked.")
+                    elif len(parts) == 3 and parts[1] in {"remove", "deny"}:
+                        print(json.dumps(browser_tools.update_allowlist(parts[2], False), indent=2, ensure_ascii=False))
+                    else:
+                        print("Usage: /browser status | allow DOMAIN | remove DOMAIN")
+                except Exception as exc:
+                    print("Browser setup error: " + str(exc))
                 continue
             if line == "/status":
                 try:
@@ -316,6 +559,25 @@ def main():
                     print("Phone file index rescan completed.")
                 except Exception as exc:
                     print(f"Rescan error: {exc}")
+                continue
+            if line.startswith("/voice session"):
+                try:
+                    from nexus.voice import run_session
+                    parts = line.split()
+                    turns = int(parts[2]) if len(parts) > 2 else 10
+                    print("Foreground voice session. Each turn opens the Android speech dialog.")
+                    print("Say 'stop listening' to end, or press Ctrl+C. No background listening.")
+                    from nexus.termux_api import speak
+                    result = run_session(
+                        max_turns=turns,
+                        ask=agent.ask,
+                        speak=speak,
+                    )
+                    print(json.dumps(result, indent=2, ensure_ascii=False))
+                except (ValueError, IndexError):
+                    print("Usage: /voice session [1-20 turns]")
+                except Exception as exc:
+                    print("Voice session error: " + str(exc))
                 continue
             if line == "/voice":
                 try:
@@ -370,6 +632,42 @@ def main():
                         print("Usage: /schedule status | logs | cancel | diagnostics MINUTES")
                 except Exception as exc:
                     print(f"Schedule error: {exc}")
+                continue
+            if line.startswith("/memory embeddings"):
+                parts = line.split(maxsplit=3)
+                action = parts[2].lower() if len(parts) > 2 else "status"
+                try:
+                    if action == "on":
+                        if len(parts) < 4 or not parts[3].strip():
+                            print("Usage: /memory embeddings on MODEL_ID")
+                            print("This sends older redacted conversation turns and search queries to your configured embedding provider.")
+                        else:
+                            from nexus import router as nexus_router
+                            active_name = active_provider_name(vault)
+                            cfg = nexus_router.provider_configs().get(active_name, {})
+                            if cfg.get("kind") not in {"openai_compat", "gemini"}:
+                                print("The active provider has no supported embeddings endpoint. Switch to an OpenAI-compatible or Gemini provider.")
+                            else:
+                                state = memory.set_embeddings(True, parts[3].strip(), active_name)
+                                print(json.dumps(state, indent=2, ensure_ascii=False))
+                                print("Embedding memory enabled. Remote embedding calls may incur provider charges.")
+                    elif action == "off":
+                        print(json.dumps(memory.set_embeddings(False), indent=2, ensure_ascii=False))
+                        print("Embedding memory disabled and stored vectors cleared. Conversation text remains.")
+                    elif action == "status":
+                        print(json.dumps(memory.embedding_settings(), indent=2, ensure_ascii=False))
+                    elif action == "backfill":
+                        limit = 120
+                        if len(parts) > 3:
+                            if not parts[3].isdigit():
+                                raise ValueError("Backfill count must be a whole number from 1 to 500.")
+                            limit = int(parts[3])
+                        print("Backfill sends older conversation turns to your selected embedding provider and may incur charges.")
+                        print(json.dumps(agent.backfill_vector_memory(limit), indent=2, ensure_ascii=False))
+                    else:
+                        print("Usage: /memory embeddings on MODEL_ID | backfill [1-500] | off | status")
+                except Exception as exc:
+                    print("Embedding memory error: " + str(exc))
                 continue
             if line == "/memory":
                 notes = memory.saved_notes()
@@ -454,8 +752,18 @@ def main():
                     print(f"Planning error: {exc}")
                 continue
             try:
-                print("\nAllanVA > " + agent.ask(line))
+                print("\nAllanVA > ", end="", flush=True)
+                answer = agent.ask(
+                    line,
+                    on_delta=lambda chunk: print(chunk, end="", flush=True),
+                )
+                # Streaming callbacks print each text delta as it arrives. Native
+                # providers without a streaming adapter return a complete answer.
+                if not getattr(agent.client, "supports_streaming", False):
+                    print(answer, end="")
+                print()
             except Exception as exc:
+                print()
                 print(f"AI error: {exc}")
     finally:
         memory.close()

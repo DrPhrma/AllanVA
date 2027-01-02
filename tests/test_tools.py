@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+import allanva.tools as tools_module
 from allanva.tools import ToolError, ToolRegistry
 
 class ToolRegistryTests(unittest.TestCase):
@@ -23,9 +24,46 @@ class ToolRegistryTests(unittest.TestCase):
         names = [item["function"]["name"] for item in self.registry.definitions]
         expected = {"get_local_time", "get_termux_environment", "list_workspace",
                     "read_workspace_file", "write_workspace_file", "write_workspace_files",
-                    "run_workspace_check", "inspect_project", "search_project", "search_files", "read_pdf", "run_shell"}
+                    "run_workspace_check", "list_workspace_checkpoints", "restore_workspace_checkpoint",
+                    "inspect_project", "search_project", "search_files", "read_pdf", "run_shell"}
         self.assertTrue(expected.issubset(set(names)))
         self.assertEqual(len(names), len(set(names)))
+
+    def test_batch_write_creates_checkpoint_and_restore_recovers_files(self):
+        existing = self.root / "src" / "existing.py"
+        existing.parent.mkdir(parents=True)
+        existing.write_text("original = True\\n", encoding="utf-8")
+        with patch.object(tools_module, "APP_DIR", Path(self.temp.name) / "private"):
+            result = self.call_tool("write_workspace_files", {"files": [
+                {"path": "src/existing.py", "content": "changed = True\\n", "overwrite": True},
+                {"path": "new.txt", "content": "created by batch", "overwrite": False},
+            ]})
+            self.assertTrue(result["approved"])
+            checkpoint_id = result["checkpoint_id"]
+            self.assertEqual(existing.read_text(encoding="utf-8"), "changed = True\\n")
+            self.assertTrue((self.root / "new.txt").exists())
+            listed = self.call_tool("list_workspace_checkpoints", {})
+            self.assertIn(checkpoint_id, [item["id"] for item in listed["checkpoints"]])
+            restored = self.call_tool("restore_workspace_checkpoint", {
+                "checkpoint_id": checkpoint_id
+            })
+        self.assertTrue(restored["approved"])
+        self.assertEqual(existing.read_text(encoding="utf-8"), "original = True\\n")
+        self.assertFalse((self.root / "new.txt").exists())
+
+    def test_checkpoint_restore_refuses_files_changed_after_batch(self):
+        target = self.root / "config.txt"
+        target.write_text("before", encoding="utf-8")
+        with patch.object(tools_module, "APP_DIR", Path(self.temp.name) / "private"):
+            result = self.call_tool("write_workspace_files", {"files": [
+                {"path": "config.txt", "content": "after", "overwrite": True}
+            ]})
+            target.write_text("later manual edit", encoding="utf-8")
+            with self.assertRaisesRegex(ToolError, "changed after the checkpoint"):
+                self.call_tool("restore_workspace_checkpoint", {
+                    "checkpoint_id": result["checkpoint_id"]
+                })
+        self.assertEqual(target.read_text(encoding="utf-8"), "later manual edit")
 
     def test_project_discovery_tools_are_read_only(self):
         descriptions = {item["name"]: item for item in self.registry.descriptions}

@@ -6,6 +6,7 @@ import re
 import subprocess
 import time
 import zipfile
+import xml.etree.ElementTree as ET
 
 from nexus import indexer, ocr
 
@@ -27,6 +28,122 @@ def connect():
     return db
 
 
+def _zip_members(archive):
+    infos = archive.infolist()
+    if len(infos) > 10000:
+        raise ValueError("Office archive contains too many entries.")
+    total = 0
+    for info in infos:
+        if info.file_size > 50 * 1024 * 1024:
+            raise ValueError("Office archive member is too large.")
+        total += info.file_size
+        if total > 100 * 1024 * 1024:
+            raise ValueError("Office archive expands beyond the 100 MiB limit.")
+        if info.file_size and not info.compress_size:
+            raise ValueError("Office archive contains an invalid compressed entry.")
+        if info.compress_size and info.file_size / info.compress_size > 200:
+            raise ValueError("Office archive compression ratio is unsafe.")
+    return {info.filename for info in infos}
+
+
+def _local_name(tag):
+    return tag.rsplit("}", 1)[-1] if isinstance(tag, str) else ""
+
+
+def _xml_root(archive, name):
+    raw = archive.read(name)
+    if len(raw) > 50 * 1024 * 1024:
+        raise ValueError("Office XML member is too large.")
+    return ET.fromstring(raw)
+
+
+def _xml_text(root, names=None):
+    selected = set(names or ())
+    pieces = []
+    for element in root.iter():
+        if _local_name(element.tag) == "t" and element.text:
+            pieces.append(element.text)
+        elif selected and _local_name(element.tag) in selected:
+            pieces.append("\n")
+    return "".join(pieces)
+
+
+def _office_text(path, ext):
+    pieces = []
+    with zipfile.ZipFile(path) as archive:
+        names = _zip_members(archive)
+        if ext == ".docx":
+            if "word/document.xml" not in names:
+                raise ValueError("DOCX main document part is missing.")
+            root = _xml_root(archive, "word/document.xml")
+            pieces.append(_xml_text(root, {"p"}))
+        elif ext == ".pptx":
+            slides = sorted(
+                (name for name in names
+                 if re.fullmatch(r"ppt/slides/slide\d+\.xml", name)),
+                key=lambda name: int(re.search(r"slide(\d+)", name).group(1))
+            )
+            if not slides:
+                raise ValueError("PPTX contains no readable slides.")
+            for name in slides:
+                pieces.append(_xml_text(_xml_root(archive, name), {"p"}))
+        elif ext == ".xlsx":
+            shared = []
+            if "xl/sharedStrings.xml" in names:
+                shared_root = _xml_root(archive, "xl/sharedStrings.xml")
+                for item in shared_root.iter():
+                    if _local_name(item.tag) == "si":
+                        shared.append("".join(
+                            node.text or "" for node in item.iter()
+                            if _local_name(node.tag) == "t"
+                        ))
+            sheets = sorted(
+                (name for name in names
+                 if re.fullmatch(r"xl/worksheets/sheet\d+\.xml", name)),
+                key=lambda name: int(re.search(r"sheet(\d+)", name).group(1))
+            )
+            if not sheets:
+                raise ValueError("XLSX contains no readable worksheets.")
+            for sheet in sheets:
+                root = _xml_root(archive, sheet)
+                for row in root.iter():
+                    if _local_name(row.tag) != "row":
+                        continue
+                    cells = []
+                    for cell in row:
+                        if _local_name(cell.tag) != "c":
+                            continue
+                        kind = cell.attrib.get("t", "")
+                        value = ""
+                        for node in cell.iter():
+                            if _local_name(node.tag) == "v":
+                                value = node.text or ""
+                                break
+                            if kind == "inlineStr" and _local_name(node.tag) == "t":
+                                value += node.text or ""
+                        if kind == "s" and value.isdigit():
+                            index = int(value)
+                            value = shared[index] if index < len(shared) else ""
+                        if value:
+                            cells.append(value)
+                    if cells:
+                        pieces.append(" | ".join(cells))
+        elif ext in {".odt", ".ods", ".odp"}:
+            if "content.xml" not in names:
+                raise ValueError("OpenDocument content.xml is missing.")
+            root = _xml_root(archive, "content.xml")
+            paragraphs = []
+            for element in root.iter():
+                if _local_name(element.tag) in {"p", "h"}:
+                    value = " ".join("".join(element.itertext()).split())
+                    if value:
+                        paragraphs.append(value)
+            pieces.append("\n".join(paragraphs))
+        else:
+            raise ValueError("Unsupported office archive format.")
+    return "\n".join(pieces)[:MAX_CHARS]
+
+
 def extract(path, ext, use_ocr=False):
     try:
         if ext == ".pdf":
@@ -44,11 +161,8 @@ def extract(path, ext, use_ocr=False):
         elif ext in TEXT_EXT:
             with open(path, "r", encoding="utf-8", errors="replace") as f:
                 text = f.read(MAX_CHARS)
-        elif ext == ".docx":
-            with zipfile.ZipFile(path) as z:
-                xml = z.read("word/document.xml").decode("utf-8", "replace")
-            xml = xml.replace("</w:p>", "\n")
-            text = html.unescape(re.sub(r"<[^>]+>", "", xml))
+        elif ext in {".docx", ".xlsx", ".pptx", ".odt", ".ods", ".odp"}:
+            text = _office_text(path, ext)
         else:
             return "unsupported", ""
     except subprocess.TimeoutExpired:
@@ -147,7 +261,7 @@ def stats():
                 "ok": "text indexed and searchable",
                 "no_text": "no readable text (likely a scan or image)",
                 "encrypted": "password protected",
-                "unsupported": "format not supported yet (e.g. .doc, .pptx)",
+                "unsupported": "format not supported yet (e.g. legacy .doc/.xls/.ppt)",
                 "timeout": "took too long to read",
                 "error": "could not be read"}}
 
@@ -179,8 +293,8 @@ def _schema(name, desc, props, required=()):
 
 SCHEMAS = [
     _schema("search_document_text",
-            "Search the TEXT INSIDE indexed documents (PDF, DOCX, TXT, MD, "
-            "CSV) by words. Returns matches with short snippets. Use "
+            "Search the TEXT INSIDE indexed documents (PDF, DOCX, XLSX, PPTX, ODT, "
+            "ODS, ODP, TXT, MD, CSV) by words. Returns matches with short snippets. Use "
             "open_file with a result number to open one.",
             {"words": {"type": "array", "items": {"type": "string"}},
              "mode": {"type": "string", "enum": ["all", "any"]},

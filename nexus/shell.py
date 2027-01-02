@@ -8,6 +8,7 @@ import argparse
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -102,6 +103,54 @@ def _check_command_risk(cmd: str) -> tuple[bool, str | None]:
     return False, None
 
 
+def _terminate_process_group(proc) -> tuple[str, str]:
+    """Terminate the full child process group, escalating if it ignores SIGTERM."""
+    try:
+        os.killpg(proc.pid, signal.SIGTERM)
+    except ProcessLookupError:
+        pass
+    except OSError:
+        try:
+            proc.terminate()
+        except OSError:
+            pass
+    try:
+        stdout, stderr = proc.communicate(timeout=2)
+        return stdout or "", stderr or ""
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        except OSError:
+            try:
+                proc.kill()
+            except OSError:
+                pass
+        stdout, stderr = proc.communicate()
+        return stdout or "", stderr or ""
+
+
+def _run_cancellable(cmd: list[str], cwd: str, timeout: int) -> dict:
+    """Run a process in its own group so timeout and Ctrl-C also stop children."""
+    proc = subprocess.Popen(
+        cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        text=True, errors="replace", start_new_session=True,
+    )
+    try:
+        stdout, stderr = proc.communicate(timeout=timeout)
+        return {"returncode": proc.returncode, "stdout": stdout or "",
+                "stderr": stderr or "", "timed_out": False, "cancelled": False}
+    except subprocess.TimeoutExpired:
+        stdout, stderr = _terminate_process_group(proc)
+        return {"returncode": 124, "stdout": stdout, "stderr": stderr,
+                "timed_out": True, "cancelled": False}
+    except KeyboardInterrupt:
+        stdout, stderr = _terminate_process_group(proc)
+        return {"returncode": 130, "stdout": stdout, "stderr": stderr,
+                "timed_out": False, "cancelled": True}
+
+
 def run_shell(command: str, cwd: str | None = None, timeout: int = DEFAULT_TIMEOUT,
               auto_approve: bool = False) -> dict:
     cmd = (command or "").strip()
@@ -125,46 +174,33 @@ def run_shell(command: str, cwd: str | None = None, timeout: int = DEFAULT_TIMEO
 
     t0 = time.monotonic()
     try:
-        proc = subprocess.run(
-            ["bash", "-c", cmd],
-            cwd=work_dir,
-            capture_output=True,
-            text=True,
-            errors="replace",
-            timeout=secs,
-        )
+        result = _run_cancellable(["bash", "-c", cmd], work_dir, secs)
         dt = time.monotonic() - t0
-    except subprocess.TimeoutExpired as e:
-        dt = time.monotonic() - t0
-        out_s, _ = _trim((e.stdout or "") if isinstance(e.stdout, str) else "")
-        err_s, _ = _trim((e.stderr or "") if isinstance(e.stderr, str) else "")
-        _log_run("shell", cmd, work_dir, 124, dt, True)
-        return {
-            "command": cmd,
-            "cwd": work_dir,
-            "timed_out": True,
-            "timeout_sec": secs,
-            "returncode": 124,
-            "stdout": out_s,
-            "stderr": err_s,
-            "verified": False,
-        }
     except OSError as e:
         dt = time.monotonic() - t0
         _log_run("shell", cmd, work_dir, 1, dt, True)
         return {"error": f"Failed to execute command: {e}"}
 
-    out_s, out_trunc = _trim(proc.stdout or "")
-    err_s, err_trunc = _trim(proc.stderr or "")
-    _log_run("shell", cmd, work_dir, proc.returncode, dt, True)
+    out_s, out_trunc = _trim(result["stdout"])
+    err_s, err_trunc = _trim(result["stderr"])
+    if result["timed_out"] or result["cancelled"]:
+        code = 124 if result["timed_out"] else 130
+        _log_run("shell", cmd, work_dir, code, dt, True)
+        return {
+            "command": cmd, "cwd": work_dir,
+            "timed_out": result["timed_out"],
+            "cancelled": result["cancelled"],
+            "timeout_sec": secs if result["timed_out"] else None,
+            "returncode": code, "stdout": out_s, "stderr": err_s,
+            "verified": False,
+        }
+    _log_run("shell", cmd, work_dir, result["returncode"], dt, True)
     return {
-        "command": cmd,
-        "cwd": work_dir,
-        "returncode": proc.returncode,
-        "success": proc.returncode == 0,
+        "command": cmd, "cwd": work_dir,
+        "returncode": result["returncode"],
+        "success": result["returncode"] == 0,
         "duration_sec": round(dt, 2),
-        "stdout": out_s,
-        "stderr": err_s,
+        "stdout": out_s, "stderr": err_s,
         "truncated": out_trunc or err_trunc,
     }
 
@@ -206,38 +242,33 @@ def run_python(code: str | None = None, script_path: str | None = None,
 
         t0 = time.monotonic()
         try:
-            proc = subprocess.run(
-                py_cmd,
-                cwd=work_dir,
-                capture_output=True,
-                text=True,
-                errors="replace",
-                timeout=secs,
-            )
+            result = _run_cancellable(py_cmd, work_dir, secs)
             dt = time.monotonic() - t0
-        except subprocess.TimeoutExpired:
+        except OSError as exc:
             dt = time.monotonic() - t0
-            _log_run("python", target_label, work_dir, 124, dt, True)
-            return {
-                "target": target_label,
-                "cwd": work_dir,
-                "timed_out": True,
-                "timeout_sec": secs,
-                "returncode": 124,
-                "success": False,
-            }
+            _log_run("python", target_label, work_dir, 1, dt, True)
+            return {"error": f"Failed to execute Python: {type(exc).__name__}"}
 
-        out_s, out_trunc = _trim(proc.stdout or "")
-        err_s, err_trunc = _trim(proc.stderr or "")
-        _log_run("python", target_label, work_dir, proc.returncode, dt, True)
+        out_s, out_trunc = _trim(result["stdout"])
+        err_s, err_trunc = _trim(result["stderr"])
+        if result["timed_out"] or result["cancelled"]:
+            code = 124 if result["timed_out"] else 130
+            _log_run("python", target_label, work_dir, code, dt, True)
+            return {
+                "target": target_label, "cwd": work_dir,
+                "timed_out": result["timed_out"],
+                "cancelled": result["cancelled"],
+                "timeout_sec": secs if result["timed_out"] else None,
+                "returncode": code, "success": False,
+                "stdout": out_s, "stderr": err_s,
+            }
+        _log_run("python", target_label, work_dir, result["returncode"], dt, True)
         return {
-            "target": target_label,
-            "cwd": work_dir,
-            "returncode": proc.returncode,
-            "success": proc.returncode == 0,
+            "target": target_label, "cwd": work_dir,
+            "returncode": result["returncode"],
+            "success": result["returncode"] == 0,
             "duration_sec": round(dt, 2),
-            "stdout": out_s,
-            "stderr": err_s,
+            "stdout": out_s, "stderr": err_s,
             "truncated": out_trunc or err_trunc,
         }
     finally:

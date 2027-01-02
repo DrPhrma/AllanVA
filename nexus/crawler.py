@@ -143,23 +143,39 @@ def _allowed(url):
     if rp is None:
         rp = robotparser.RobotFileParser()
         try:
-            r = requests.get(base + "/robots.txt",
-                             headers=research.HEADERS, timeout=8)
-            rp.parse(r.text.splitlines() if r.status_code == 200 else [])
+            # Use the same public-address and per-redirect validation as file downloads.
+            from nexus import webfiles
+            response, _ = webfiles._get(base + "/robots.txt", method="GET",
+                                        accept="text/plain,*/*;q=0.5")
+            try:
+                if response.status_code == 200:
+                    rp.parse(response.text.splitlines())
+                elif response.status_code == 404:
+                    rp.parse([])
+                else:
+                    rp.parse(["User-agent: *", "Disallow: /"])
+            finally:
+                response.close()
         except Exception:
-            rp.parse([])
+            # Fail closed when the robots policy cannot be checked.
+            rp.parse(["User-agent: *", "Disallow: /"])
         _robots[base] = rp
     return rp.can_fetch(research.UA, url)
 
 
 def _fetch(url):
     host = urlparse(url).netloc
-    w = 1.0 - (time.time() - _dom.get(host, 0))
-    if w > 0:
-        time.sleep(w)
+    wait = 1.0 - (time.time() - _dom.get(host, 0))
+    if wait > 0:
+        time.sleep(wait)
     _dom[host] = time.time()
-    return requests.get(url, headers=research.HEADERS, timeout=(8, 20),
-                        stream=True, allow_redirects=True)
+    # webfiles._get validates every DNS result and every redirect target.
+    from nexus import webfiles
+    response, _ = webfiles._get(
+        url, method="GET",
+        accept="application/pdf,text/html,application/xhtml+xml;q=0.9,*/*;q=0.5",
+    )
+    return response
 
 
 def _filename(r):
@@ -192,18 +208,31 @@ def _save_pdf(r, folder, hashes):
         return None
     tmp = os.path.join(folder, ".part")
     h = hashlib.sha256()
-    with open(tmp, "wb") as f:
-        f.write(first)
-        h.update(first)
-        size = len(first)
-        for c in it:
-            size += len(c)
-            if size > MAX_PDF:
-                f.close()
-                os.remove(tmp)
-                return {"skipped": "larger than 60 MB"}
-            f.write(c)
-            h.update(c)
+    oversized = False
+    try:
+        with open(tmp, "wb") as f:
+            f.write(first)
+            h.update(first)
+            size = len(first)
+            for c in it:
+                size += len(c)
+                if size > MAX_PDF:
+                    oversized = True
+                    break
+                f.write(c)
+                h.update(c)
+    except KeyboardInterrupt:
+        try:
+            os.remove(tmp)
+        except FileNotFoundError:
+            pass
+        raise
+    if oversized:
+        try:
+            os.remove(tmp)
+        except FileNotFoundError:
+            pass
+        return {"skipped": "larger than 60 MB"}
     digest = h.hexdigest()
     if digest in hashes:
         os.remove(tmp)
@@ -396,7 +425,22 @@ def find_pdfs(a):
     a["max_pages"] = max(int(a.get("max_pages") or 0), FLOOR_PAGES)
     a["max_pdfs"] = max(int(a.get("max_pdfs") or 0), FLOOR_PDFS)
     a["max_seconds"] = max(int(a.get("max_seconds") or 0), FLOOR_SECONDS)
-    r = _crawl(a, a.get("seeds") or None)
+    try:
+        r = _crawl(a, a.get("seeds") or None)
+    except KeyboardInterrupt:
+        slug = re.sub(r"[^a-z0-9]+", "_", str(a.get("query") or "").lower()).strip("_")[:50]
+        folder = os.path.join(BASE, slug or "research")
+        partial = os.path.join(folder, ".part")
+        try:
+            os.remove(partial)
+        except FileNotFoundError:
+            pass
+        return {
+            "cancelled": True,
+            "error": "PDF search was cancelled by the user. No further pages were requested.",
+            "folder": folder,
+            "note": "PDFs fully saved before cancellation remain in the folder; incomplete temporary data was removed.",
+        }
     if "found" in r:
         r["found"] = [{"file": os.path.basename(x["file"]),
                        "kb": x["bytes"] // 1024} for x in r["found"]]

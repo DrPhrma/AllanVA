@@ -36,6 +36,38 @@ class MemoryNotesTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.memory.add_note("x" * 2001)
 
+    def test_rolling_summary_only_covers_messages_outside_recent_context(self):
+        for i in range(30):
+            self.memory.add("user", f"Conversation detail {i}")
+        pending = self.memory.messages_for_summary(keep_recent=24, limit=60)
+        self.assertEqual(len(pending), 6)
+        self.assertEqual(pending[0]["content"], "Conversation detail 0")
+        self.assertEqual(pending[-1]["content"], "Conversation detail 5")
+        self.memory.save_summary("Project uses a local-first Termux assistant.", pending[-1]["id"])
+        self.assertIn("local-first", self.memory.conversation_summary())
+        self.assertEqual(self.memory.messages_for_summary(keep_recent=24), [])
+
+    def test_rolling_summary_advances_incrementally_and_redacts_secrets(self):
+        for i in range(30):
+            self.memory.add("user", f"Old item {i}")
+        first = self.memory.messages_for_summary()
+        self.memory.save_summary("Summary with api_key=secret-value", first[-1]["id"])
+        self.assertNotIn("secret-value", self.memory.conversation_summary())
+        for i in range(12):
+            self.memory.add("assistant", f"New item {i}")
+        next_batch = self.memory.messages_for_summary()
+        self.assertEqual(len(next_batch), 12)
+        self.assertEqual(next_batch[0]["content"], "Old item 6")
+        self.assertEqual(next_batch[-1]["content"], "Old item 17")
+
+    def test_summary_size_and_cursor_are_validated(self):
+        with self.assertRaisesRegex(ValueError, "1 to 8000"):
+            self.memory.save_summary(" ", 1)
+        with self.assertRaisesRegex(ValueError, "8000"):
+            self.memory.save_summary("x" * 8001, 1)
+        with self.assertRaisesRegex(ValueError, "cursor"):
+            self.memory.save_summary("valid summary", -1)
+
     def test_search_history_retrieves_relevant_older_turns(self):
         self.memory.add("user", "We chose the AllanVA Termux branch for the assistant project.")
         self.memory.add("assistant", "The Termux-first plan keeps the Android APK deferred.")
@@ -66,7 +98,9 @@ class MemoryNotesTests(unittest.TestCase):
         self.memory.add("user", "Remember the special AllanVA workspace milestone.")
         self.memory.add("user", "A newer unrelated message.")
         self.assertTrue(self.memory.search_history("AllanVA workspace"))
+        self.memory.save_summary("Old conversation summary.", 1)
         self.memory.clear()
+        self.assertEqual(self.memory.conversation_summary(), "")
         self.memory.add("user", "A new conversation after clearing.")
         self.memory.add("user", "Current turn.")
         self.assertEqual(self.memory.search_history("AllanVA workspace"), [])
@@ -105,6 +139,41 @@ class MemoryNotesTests(unittest.TestCase):
         ).fetchone()[0]
         self.assertNotIn(secret, stored)
         self.assertIn("[REDACTED]", stored)
+
+
+    def test_saved_notes_reject_unicode_and_whitespace_normalized_duplicates(self):
+        note_id = self.memory.add_note("  Project   architecture uses SQLite  ")
+        with self.assertRaisesRegex(ValueError, "already exists as #" + str(note_id)):
+            self.memory.add_note("project architecture uses sqlite")
+        self.assertEqual(len(self.memory.saved_notes()), 1)
+
+    def test_history_search_collapses_exact_duplicate_excerpts(self):
+        repeated = "The assistant should preserve local project settings across sessions."
+        self.memory.add("user", repeated)
+        self.memory.add("assistant", repeated)
+        self.memory.add("user", "Current question about unrelated school subjects.")
+        found = self.memory.search_history("assistant preserve local project settings", limit=8)
+        matches = [row for row in found if row["content"] == repeated]
+        self.assertEqual(len(matches), 1)
+        self.assertIn("id", matches[0])
+
+    def test_history_search_collapses_near_duplicates_but_keeps_distinct_results(self):
+        self.memory.add(
+            "user",
+            "The assistant should preserve local project settings across separate sessions reliably."
+        )
+        self.memory.add(
+            "assistant",
+            "The assistant should preserve local project settings across separate sessions reliably!"
+        )
+        self.memory.add(
+            "user",
+            "The assistant should preserve local project settings and verify encrypted backups independently."
+        )
+        self.memory.add("user", "Current unrelated question.")
+        found = self.memory.search_history("assistant preserve local project settings", limit=8)
+        self.assertLessEqual(len(found), 2)
+        self.assertTrue(any("encrypted backups" in row["content"] for row in found))
 
 
 if __name__ == "__main__":

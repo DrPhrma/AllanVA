@@ -1,4 +1,4 @@
-"""Read-only security checks for the AllanVA source tree and local vault permissions."""
+"""Read-only secret-format and local vault-permission checks for AllanVA."""
 from __future__ import annotations
 
 import os
@@ -15,14 +15,53 @@ MAX_FILE_BYTES = 2 * 1024 * 1024
 MAX_FINDINGS = 100
 
 SECRET_RULES = (
-    ("provider_or_service_token",
-     re.compile(r"\b(?:sk-[A-Za-z0-9_-]{20,}|gsk_[A-Za-z0-9_-]{20,}|AIza[0-9A-Za-z_-]{30,}|gh[pousr]_[A-Za-z0-9]{30,}|xox[baprs]-[A-Za-z0-9-]{20,}|AKIA[0-9A-Z]{16})\b")),
+    ("openai_or_groq_token",
+     re.compile(r"\b(?:sk-[A-Za-z0-9_-]{20,}|gsk_[A-Za-z0-9_-]{20,})\b")),
+    ("google_api_token",
+     re.compile(r"\bAIza[0-9A-Za-z_-]{30,}\b")),
+    ("github_token",
+     re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{20,})\b")),
+    ("slack_token",
+     re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{20,}\b")),
+    ("aws_access_key_id",
+     re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
+    ("stripe_secret_key",
+     re.compile(r"\bsk_(?:live|test)_[A-Za-z0-9]{16,}\b")),
+    ("npm_access_token",
+     re.compile(r"\bnpm_[A-Za-z0-9]{30,}\b")),
+    ("twilio_api_key",
+     re.compile(r"\bSK[0-9a-fA-F]{32}\b")),
     ("private_key_material",
      re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----")),
 )
+
 LEGACY_KEY_NAMES = {
     "GROQ_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY",
     "ANTHROPIC_API_KEY", "LOCAL_AI_API_KEY", "TAVILY_API_KEY",
+}
+
+RECOVERY_GUIDANCE = {
+    "possible_secret": (
+        "Treat the credential as exposed: revoke or rotate it with its provider, "
+        "remove it from the tracked file, move the replacement into AllanVA /setup, "
+        "and review repository history before sharing the repository again."
+    ),
+    "permissions_too_open": (
+        "Restrict the affected local path to its owner. AllanVA expects 0700 for "
+        "its private directory and 0600 for vault files."
+    ),
+    "permission_check_failed": (
+        "Inspect the local path and its ownership/permissions manually before "
+        "using the vault. The scan could not verify it."
+    ),
+    "legacy_plaintext_credential": (
+        "Add the replacement through AllanVA /setup, verify the provider works, "
+        "then remove the legacy plaintext credential manually."
+    ),
+    "legacy_env_unreadable": (
+        "Check the legacy file's owner and permissions manually. Do not copy its "
+        "contents into chat, logs or source control."
+    ),
 }
 
 
@@ -44,10 +83,14 @@ def scan_repository() -> dict:
     findings = []
     scanned = 0
     skipped_large = 0
-    for current, dirs, files in os.walk(root):
-        dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
+    for current, dirs, files in os.walk(root, topdown=True, followlinks=False):
+        base = Path(current)
+        dirs[:] = [
+            name for name in dirs
+            if name not in SKIP_DIRS and not (base / name).is_symlink()
+        ]
         for filename in files:
-            path = Path(current) / filename
+            path = base / filename
             try:
                 if path.is_symlink() or not path.is_file():
                     continue
@@ -58,11 +101,11 @@ def scan_repository() -> dict:
                 skipped_large += 1
                 continue
             try:
-                text = path.read_text(encoding="utf-8")
+                source = path.read_text(encoding="utf-8")
             except (OSError, UnicodeError):
                 continue
             scanned += 1
-            for line_number, line in enumerate(text.splitlines(), 1):
+            for line_number, line in enumerate(source.splitlines(), 1):
                 for rule, pattern in SECRET_RULES:
                     if pattern.search(line):
                         findings.append({
@@ -94,13 +137,13 @@ def scan_repository() -> dict:
             for line_number, line in enumerate(
                 legacy_env.read_text(encoding="utf-8", errors="replace").splitlines(), 1
             ):
-                key = line.split("=", 1)[0].strip() if "=" in line else ""
-                if key in LEGACY_KEY_NAMES and line.split("=", 1)[1].strip():
+                key, separator, value = line.partition("=")
+                if separator and key.strip() in LEGACY_KEY_NAMES and value.strip():
                     findings.append({
                         "type": "legacy_plaintext_credential",
                         "path": "~/.nexus/.env",
                         "line": line_number,
-                        "key_name": key,
+                        "key_name": key.strip(),
                     })
         except OSError:
             findings.append({"type": "legacy_env_unreadable", "path": "~/.nexus/.env"})
@@ -110,8 +153,16 @@ def scan_repository() -> dict:
         findings.append({
             "type": "legacy_plaintext_credential",
             "path": "~/.nexus_tavily_key",
-            "note": "Move this credential into AllanVA /setup, then remove the old plaintext file manually.",
         })
+
+    for finding in findings:
+        finding.setdefault(
+            "guidance",
+            RECOVERY_GUIDANCE.get(
+                finding.get("type"),
+                "Review this finding manually and avoid exposing credential contents."
+            ),
+        )
 
     return {
         "ok": not findings,
@@ -121,7 +172,11 @@ def scan_repository() -> dict:
         "findings": findings[:MAX_FINDINGS],
         "finding_count": len(findings),
         "truncated": len(findings) > MAX_FINDINGS,
-        "note": "Possible-secret matches show file paths and line numbers only. Secret values are never returned. This is a heuristic scan, not proof that a file is malicious or safe.",
+        "note": (
+            "Possible-secret matches show file paths and line numbers only. "
+            "Secret values are never returned. This is a heuristic scan, not "
+            "proof that a file is malicious or safe."
+        ),
     }
 
 
@@ -129,8 +184,13 @@ SCHEMAS = [{
     "type": "function",
     "function": {
         "name": "run_security_scan",
-        "description": "Run a read-only heuristic secret and local vault-permission scan on the AllanVA repository only. It never prints secret values or scans phone storage.",
-        "parameters": {"type": "object", "properties": {}, "required": []},
+        "description": (
+            "Run a read-only heuristic scan for common provider/service credential "
+            "formats and local vault permissions in the AllanVA repository only. "
+            "Returns safe recovery guidance without printing secret values."
+        ),
+        "parameters": {"type": "object", "properties": {}, "required": [],
+                       "additionalProperties": False},
     },
 }]
 TOOLS = {"run_security_scan": lambda _args: scan_repository()}
