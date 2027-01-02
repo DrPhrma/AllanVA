@@ -50,14 +50,13 @@ class StreamingProviderTests(unittest.TestCase):
              "usage": {"prompt_tokens": 5, "completion_tokens": 2, "total_tokens": 7}},
         ])
         received = []
+        instance = client()
         with patch("allanva.provider.httpx.stream", return_value=response) as stream, \
-             patch.object(client(), "_record_usage") as usage:
-            instance = client()
-            with patch.object(instance, "_record_usage") as usage:
-                message = instance.complete_message(
-                    [{"role": "user", "content": "hi"}],
-                    on_delta=received.append,
-                )
+             patch.object(instance, "_record_usage") as usage:
+            message = instance.complete_message(
+                [{"role": "user", "content": "hi"}],
+                on_delta=received.append,
+            )
         self.assertEqual(received, ["Hello ", "world"])
         self.assertEqual(message["content"], "Hello world")
         self.assertEqual(message["role"], "assistant")
