@@ -46,6 +46,7 @@ class NativeProviderStreamingTests(unittest.TestCase):
              "delta": {"type": "input_json_delta",
                        "partial_json": "{\"query\":\"weather\"}"}},
             {"type": "message_delta", "usage": {"output_tokens": 7}},
+            {"type": "message_stop"},
         ]
         messages = [
             {"role": "system", "content": "Be accurate."},
@@ -72,7 +73,8 @@ class NativeProviderStreamingTests(unittest.TestCase):
                 {"functionCall": {"name": "search_web",
                                   "args": {"query": "latest"} }},
             ]}}],
-             "usageMetadata": {"promptTokenCount": 10, "candidatesTokenCount": 8}},
+             "usageMetadata": {"promptTokenCount": 10, "candidatesTokenCount": 8},
+             "finishReason": "STOP"},
         ]
         message, deltas, _ = self._run("gemini", "gemini", events)
         self.assertEqual(message["content"], "I found a result")
