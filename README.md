@@ -49,10 +49,11 @@ Optional browser integration requires `HOME="$REAL_HOME/AllanVA-test-home" pytho
 The original NEXUS modules are preserved under `nexus/` and registered with AllanVA's agent. The port includes:
 
 - Multi-step tool calling, intent-based tool selection and provider routing.
+- Live streamed assistant responses for OpenAI-compatible, native Claude and native Gemini providers, including tool-call reconstruction and existing approval gates.
 - File indexing, search, metadata, text extraction, PDF reading and optional OCR.
 - File and folder management, archives, batch rename, trash and undo.
 - Web research, URL reading, crawling, PDF discovery and download workflows.
-- Photo indexing and optional image/vision analysis.
+- Photo indexing and image/vision analysis through the active encrypted BYOK profile. Images are resized locally, cloud upload requires explicit consent, and photo tags stay local. `/vision model MODEL_ID` can select a separate vision model for the active profile.
 - Termux and Android diagnostics, device capability checks, app discovery and consented app actions.
 - Shell and Python execution, Git operations, coding checks and JSON/text utilities.
 - Persistent memory, notes, sessions, task plans, routines and briefings, including rolling conversation summaries, BYOK model-assisted paraphrase fallback and an opt-in persistent vector embedding index. Embeddings remain off by default.
@@ -69,6 +70,7 @@ A registered tool does not prove that the underlying package, companion app, And
 - `/provider switch LABEL` switch the active encrypted profile
 - `/provider validate` check the active key and selected model through the provider's model-list API when available
 - `/provider limit TOKENS` set a daily token cap for the active profile (0 = unlimited)
+- `/vision model [MODEL_ID|reset]` choose a separate vision model for the active encrypted provider profile
 - `/usage` show today's token usage and all-time usage totals
 - `/status` show runtime and capability registration status
 - `/doctor` run local diagnostics
