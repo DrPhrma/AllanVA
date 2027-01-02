@@ -66,6 +66,28 @@ class VisionBYOKTests(unittest.TestCase):
         self.assertEqual(cleaned["model"], "chat-model")
         self.assertEqual(cleaned["vision_model"], "vision-model")
 
+    def test_photo_index_reanalyses_when_vision_model_changes(self):
+        db = unittest.mock.Mock()
+        db.execute.return_value.fetchall.return_value = [
+            ("/photos/pic.jpg", 123, 456.0, "old-vision-model"),
+        ]
+        with patch("nexus.vision.allowed", return_value=True), \
+             patch("nexus.vision.connect", return_value=db), \
+             patch("nexus.vision._photos", return_value=[
+                 ("/photos/pic.jpg", 123, 456.0),
+             ]), \
+             patch("nexus.vision.model", return_value="new-vision-model"), \
+             patch("nexus.vision.os.path.isfile", return_value=True), \
+             patch("nexus.vision.analyse", return_value={
+                 "description": "A bicycle.", "objects": ["bicycle"],
+                 "has_text": False,
+             }) as analyse, \
+             patch("nexus.vision._store") as store:
+            result = vision.index_photos(limit=1)
+        self.assertEqual(result["analysed_now"], 1)
+        analyse.assert_called_once_with("/photos/pic.jpg")
+        store.assert_called_once()
+
     def test_vision_refuses_cloud_upload_without_active_profile(self):
         with patch("nexus.vision._encode", return_value="QUJDRA=="), \
              patch("nexus.config.get_active_byok_name", return_value=""):
