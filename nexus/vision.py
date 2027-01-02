@@ -9,7 +9,7 @@ Limits (say these honestly):
   * Tags come from an AI model: they can be wrong or incomplete.
   * Only photos that have been analysed can be searched.
   * No bounding boxes (the model cannot place objects reliably).
-  * Needs internet and a Groq key; free-tier rate limits apply.
+  * Needs internet and a vision-capable model in the active encrypted BYOK profile.
 """
 import argparse
 import base64
@@ -345,6 +345,10 @@ def main():
             db.execute("SELECT COUNT(*) FROM photo_tags").fetchone()[0],
             len(_photos(db))))
     else:
+        if not config.get_active_byok_name():
+            print("No active AllanVA BYOK profile is loaded in this process.")
+            print("Start AllanVA and ask it to index photos after granting permission.")
+            return
         def show(i, n, path):
             print("  [%d/%d] %s" % (i, n, os.path.basename(path)))
         while True:
