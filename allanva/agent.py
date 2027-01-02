@@ -47,12 +47,18 @@ def _fit_request_messages(messages: list[dict], tools: list[dict] | None = None,
         if isinstance(content, str) and len(content) > 2400:
             item["content"] = content[:1800] + "\n[older context shortened to fit provider request limits]"
     while size(fitted) > message_budget:
-        removable = next((i for i, item in enumerate(fitted) if item.get("role") != "system" and i != latest_user), None)
-        if removable is None:
+        # Remove complete oldest user-turn groups so assistant tool-call messages
+        # are never separated from their corresponding tool results.
+        first_user = next((i for i, item in enumerate(fitted) if item.get("role") == "user"), None)
+        if first_user is None or first_user == latest_user:
             break
-        fitted.pop(removable)
-        if latest_user is not None and removable < latest_user:
-            latest_user -= 1
+        next_user = next((i for i in range(first_user + 1, len(fitted))
+                          if fitted[i].get("role") == "user"), None)
+        if next_user is None:
+            break
+        del fitted[first_user:next_user]
+        if latest_user is not None:
+            latest_user -= next_user - first_user
     if size(fitted) > message_budget and system_index is not None:
         system_index = next((i for i, item in enumerate(fitted) if item.get("role") == "system"), None)
         if system_index is not None:
