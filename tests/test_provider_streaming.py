@@ -109,6 +109,26 @@ class StreamingProviderTests(unittest.TestCase):
         self.assertEqual(received, ["partial"])
         self.assertEqual(stream.call_count, 1)
 
+    def test_stream_estimates_token_usage_when_provider_omits_metadata(self):
+        response = FakeStreamingResponse([
+            {"choices": [{"delta": {"content": "A streamed answer."}}]},
+        ])
+        instance = client()
+        with patch("allanva.provider.httpx.stream", return_value=response), \
+             patch.object(instance, "_record_usage") as usage:
+            message = instance.complete_message(
+                [{"role": "user", "content": "Explain the test."}],
+                on_delta=lambda chunk: None,
+            )
+        self.assertEqual(message["content"], "A streamed answer.")
+        recorded = usage.call_args.args[0]
+        self.assertGreater(recorded["prompt_tokens"], 0)
+        self.assertGreater(recorded["completion_tokens"], 0)
+        self.assertEqual(
+            recorded["total_tokens"],
+            recorded["prompt_tokens"] + recorded["completion_tokens"],
+        )
+
     def test_empty_stream_is_reported(self):
         response = FakeStreamingResponse([])
         instance = client()
