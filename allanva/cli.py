@@ -712,8 +712,18 @@ def main():
                     print(f"Planning error: {exc}")
                 continue
             try:
-                print("\nAllanVA > " + agent.ask(line))
+                print("\nAllanVA > ", end="", flush=True)
+                answer = agent.ask(
+                    line,
+                    on_delta=lambda chunk: print(chunk, end="", flush=True),
+                )
+                # Streaming callbacks print each text delta as it arrives. Native
+                # providers without a streaming adapter return a complete answer.
+                if not hasattr(agent.client, "_stream_message"):
+                    print(answer, end="")
+                print()
             except Exception as exc:
+                print()
                 print(f"AI error: {exc}")
     finally:
         memory.close()
