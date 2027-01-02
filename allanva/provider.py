@@ -14,6 +14,7 @@ class ProviderError(RuntimeError):
 
 
 class OpenAICompatible:
+    supports_streaming = True
     RETRYABLE_STATUS = {429, 500, 502, 503, 504}
     MAX_ATTEMPTS = 3
     MAX_RETRY_WAIT = 5.0
@@ -342,6 +343,8 @@ class OpenAICompatible:
 class NativeBYOK:
     """Use the native Gemini/Anthropic adapter already provided by NEXUS."""
 
+    supports_streaming = True
+
     def __init__(self, config: dict):
         self.kind = str(config.get("kind") or "").strip().lower()
         if self.kind not in {"anthropic", "gemini"}:
@@ -350,10 +353,15 @@ class NativeBYOK:
             raise ProviderError("Provider model and API key are required.")
 
     def complete_message(self, messages: list[dict], temperature: float = 0.4,
-                         tools: list[dict] | None = None) -> dict:
+                         tools: list[dict] | None = None, on_delta=None) -> dict:
         try:
             from nexus import config as nexus_config, router
             active = nexus_config.get_active_byok_name()
+            if on_delta is not None:
+                return router.stream_chat(
+                    messages, provider=active, tools=tools,
+                    temperature=temperature, on_delta=on_delta,
+                )
             result = router.route_chat(
                 messages, provider=active, tools=tools,
                 allow_fallback=False, temperature=temperature,
