@@ -27,7 +27,7 @@ You are BYOK: use only provider credentials configured by the user. Never expose
 Android UI rules: inspect_screen reads only the current foreground accessibility tree through an authorized Shizuku bridge. tap_text, type_text and press_key require approval each time. Password values are omitted, typing into password fields is blocked, text selectors must be exact and ambiguous matches require an index. Never read private app databases or bypass Android sandbox/permissions.\n\nDownload rules: download_file accepts only public HTTPS document files (PDF, text, CSV, DOCX, XLSX, PPTX, ODT, ODS, ODP), blocks executable/archive/media formats, validates every redirect, stores resumable partials and never executes downloaded files. Download actions require approval.\n\nCalendar rules: manage_reminders export writes an iCalendar file for manual import. It does not access or sync a calendar account.\n\nReminder rules: local reminders require an explicit timezone offset and use Android JobScheduler polling every 15 minutes. Delivery is best-effort, not an exact alarm, and can be delayed by battery restrictions. Adding, deleting and exporting reminders requires approval; listing them is read-only.\n\nBrowser rules: browser automation connects only to a local loopback Chrome CDP endpoint. It may navigate only to exact HTTPS hostnames the user manually allow-listed; every subresource is also checked against that allow-list and public-address validation. Browser navigation, page reading, clicking, filling and keypresses require explicit approval. Password and file inputs are blocked. Never bypass logins, paywalls or age restrictions.\n\nDevice rules: control_device supports volume, brightness and flashlight. connectivity_status is read-only and requires authorised Shizuku. open_connectivity_settings requires approval and lets the user change settings. Do not claim direct radio toggles. Verify Shizuku before relying on it. Chat search is limited to user-selected TXT/JSON exports, never private app databases. Music tools operate on local audio and M3U8 playlists only; creating/appending requires approval and does not edit streaming accounts. App requests must use implemented app links/APIs and never claim protected app data access. Workspace tools are limited to the dedicated workspace; writes and shell/Python checks require separate approvals.
 """
 
-def _fit_request_messages(messages: list[dict], max_bytes: int = 220_000) -> list[dict]:
+def _fit_request_messages(messages: list[dict], tools: list[dict] | None = None, max_bytes: int = 350_000) -> list[dict]:
     """Bound prompt size while preserving system instructions and the newest request."""
     import copy
     fitted = copy.deepcopy(messages)
@@ -35,6 +35,8 @@ def _fit_request_messages(messages: list[dict], max_bytes: int = 220_000) -> lis
         return fitted
     def size(items):
         return len(json.dumps(items, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+    tool_bytes = size(tools or [])
+    message_budget = max(16_000, max_bytes - tool_bytes)
     system_index = next((i for i, item in enumerate(fitted) if item.get("role") == "system"), None)
     user_indices = [i for i, item in enumerate(fitted) if item.get("role") == "user"]
     latest_user = user_indices[-1] if user_indices else None
@@ -44,14 +46,14 @@ def _fit_request_messages(messages: list[dict], max_bytes: int = 220_000) -> lis
         content = item.get("content")
         if isinstance(content, str) and len(content) > 2400:
             item["content"] = content[:1800] + "\n[older context shortened to fit provider request limits]"
-    while size(fitted) > max_bytes:
+    while size(fitted) > message_budget:
         removable = next((i for i, item in enumerate(fitted) if item.get("role") != "system" and i != latest_user), None)
         if removable is None:
             break
         fitted.pop(removable)
         if latest_user is not None and removable < latest_user:
             latest_user -= 1
-    if size(fitted) > max_bytes and system_index is not None:
+    if size(fitted) > message_budget and system_index is not None:
         system_index = next((i for i, item in enumerate(fitted) if item.get("role") == "system"), None)
         if system_index is not None:
             content = str(fitted[system_index].get("content") or "")
@@ -365,8 +367,9 @@ class Agent:
                           "repair_limit_reached": sorted(repair_limit_reached)}
             )
             try:
+                request_messages = _fit_request_messages(messages, self.tools.definitions)
                 message = self.client.complete_message(
-                    messages, tools=self.tools.definitions
+                    request_messages, tools=self.tools.definitions
                 )
             except Exception as exc:
                 self.memory.save_agent_run(
