@@ -1,5 +1,5 @@
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 from nexus import router, vision
 
@@ -68,9 +68,11 @@ class VisionBYOKTests(unittest.TestCase):
 
     def test_photo_index_reanalyses_when_vision_model_changes(self):
         db = Mock()
+        cursor = MagicMock()
         cached_row = ("/photos/pic.jpg", 123, 456.0, "old-vision-model")
-        db.execute.return_value.fetchall.return_value = [cached_row]
-        db.execute.return_value.__iter__.return_value = iter([cached_row])
+        cursor.fetchall.return_value = [cached_row]
+        cursor.__iter__.return_value = iter([cached_row])
+        db.execute.return_value = cursor
         with patch("nexus.vision.allowed", return_value=True), \
              patch("nexus.vision.connect", return_value=db), \
              patch("nexus.vision._photos", return_value=[
