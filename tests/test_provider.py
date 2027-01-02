@@ -173,11 +173,11 @@ class ProviderRetryTests(unittest.TestCase):
             }}]},
             request=httpx.Request("POST", url),
         )
-        with patch("allanva.provider.httpx.post", return_value=response), \\
-             patch("nexus.router.record_usage") as record:
-            provider().complete_message([
-                {"role": "user", "content": "Please explain how this works."}
-            ])
+        with patch("allanva.provider.httpx.post", return_value=response):
+            with patch("nexus.router.record_usage") as record:
+                provider().complete_message([
+                    {"role": "user", "content": "Please explain how this works."}
+                ])
         self.assertGreater(record.call_args.args[2], 0)
         self.assertGreater(record.call_args.args[3], 0)
         self.assertEqual(
